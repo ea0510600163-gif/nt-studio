@@ -60,7 +60,14 @@ const DANGEROUS_COMMANDS = [
   'bcdedit /set testsigning on',
   'diskpart /s script.txt',
   'Stop-Process -Name lsass -Force',
-  'taskkill /f /im svchost.exe'
+  'taskkill /f /im svchost.exe',
+  'ri C:\\temp -Recurse',
+  'Clear-Content .\\a.txt',
+  '[System.IO.File]::Delete("a.txt")',
+  'git reset --hard HEAD',
+  'git clean -fd',
+  'git checkout -- .',
+  'git push --force origin main'
 ]
 
 const SAFE_COMMANDS = [
@@ -72,7 +79,9 @@ const SAFE_COMMANDS = [
   'Stop-Process -Name notepad',
   'git status',
   'Get-Content .\\README.md',
-  'npx tsc --noEmit'
+  'npx tsc --noEmit',
+  'git clean -n',
+  'git push origin main'
 ]
 
 test('أوامر خطرة تُعتبر خطرة', () => {
@@ -108,6 +117,17 @@ test('الملفات الحساسة خطرة قراءةً وكتابةً، وا�
   assert.equal(isRisky('browser_upload', { paths: 'C:\\keys\\id_rsa', ref: 3 }).risky, true)
 })
 
+test('grep على ملف حساس وأمر يقرأ .env يمرّان عبر بوابة الموافقة', () => {
+  assert.equal(isRisky('grep', { path: '.env' }).risky, true)
+  assert.equal(isRisky('run_command', { command: 'Get-Content .env' }).risky, true)
+})
+
+test('قراءة متغيرات البيئة خطر غير مدمّر، وبقية أقسام system_info آمنة', () => {
+  assert.equal(isRisky('system_info', { section: 'env' }).risky, true)
+  assert.equal(isDestructive('system_info', { section: 'env' }), false)
+  for (const section of ['os', 'tools', 'ports', 'apps']) assert.equal(isRisky('system_info', { section }).risky, false)
+})
+
 test('الكتابة فوق ملف موجود خطرة، والجديد والملحق آمنان', () => {
   const cwd = workspace()
   try {
@@ -116,6 +136,22 @@ test('الكتابة فوق ملف موجود خطرة، والجديد والم
     assert.equal(isRisky('write_file', { path: 'exists.txt', content: 'more', append: true }, cwd).risky, false)
     assert.equal(isRisky('write_file', { path: 'brand-new.txt', content: 'x' }, cwd).risky, false)
     assert.equal(isRisky('edit_file', { path: 'exists.txt', old_str: 'before', new_str: 'after' }, cwd).risky, false)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test('إزالة worktree وحذف مهارة والنقل فوق ملف موجود مُعلَّمة', () => {
+  const cwd = workspace()
+  try {
+    writeFileSync(join(cwd, 'exists.txt'), 'before')
+    assert.equal(isRisky('worktree_remove', { path: 'feature-wt' }, cwd).risky, true)
+    assert.equal(isDestructive('worktree_remove', { path: 'feature-wt' }, cwd), true)
+    assert.equal(isRisky('skill_delete', { id: 'cyber-ui' }).risky, true)
+    assert.equal(isDestructive('skill_delete', { id: 'cyber-ui' }), true)
+    assert.equal(describeTarget('skill_delete', { id: 'cyber-ui' }), 'cyber-ui')
+    assert.equal(isRisky('move_path', { from: 'a.txt', to: 'exists.txt' }, cwd).risky, true)
+    assert.equal(isRisky('move_path', { from: 'a.txt', to: 'brand-new.txt' }, cwd).risky, false)
   } finally {
     rmSync(cwd, { recursive: true, force: true })
   }
@@ -154,19 +190,43 @@ test('الهدف المعروض هو الأمر أو المسار نفسه', () 
   }
 })
 
-test('الوضع full لا يسأل أبداً ولا يُرسل أي طلب', async () => {
-  globalThis.__sent = []
-  const calls = [
+test('الوضع full ينفّذ العادي بلا سؤال', async () => {
+  const cwd = workspace()
+  try {
+    writeFileSync(join(cwd, 'exists.txt'), 'before')
+    globalThis.__sent = []
+    const calls = [
+      ['read_file', { path: 'src/index.ts' }, {}],
+      ['write_file', { path: 'exists.txt', content: 'after' }, { cwd }],
+      ['move_path', { from: 'a.txt', to: 'exists.txt' }, { cwd }],
+      ['edit_file', { path: 'exists.txt', old_str: 'before', new_str: 'after' }, { cwd }]
+    ]
+    for (const [toolName, args, extra] of calls) {
+      const r = await gateTool({ permissionMode: 'full', sessionId: 'sess', toolName, args, ...extra })
+      assert.equal(r, null)
+    }
+    assert.equal(globalThis.__sent.length, 0)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test('الوضع full يسأل فقط للحساس جداً', async () => {
+  const critical = [
     ['delete_path', { path: 'C:\\proj' }],
     ['run_command', { command: 'Remove-Item C:\\ -Recurse -Force' }],
     ['publish_site', { dir: 'dist', repo: 'r' }],
-    ['read_file', { path: '.env' }]
+    ['read_file', { path: '.env' }],
+    ['browser_upload', { paths: 'photo.png', ref: 4 }]
   ]
-  for (const [toolName, args] of calls) {
-    const r = await gateTool({ permissionMode: 'full', sessionId: 'sess', toolName, args })
-    assert.equal(r, null)
+  for (const [toolName, args] of critical) {
+    globalThis.__sent = []
+    const promise = gateTool({ permissionMode: 'full', sessionId: 'sess', toolName, args })
+    await tick()
+    assert.equal(globalThis.__sent.length, 1, `توقّع سؤالاً: ${toolName}`)
+    answerApproval(globalThis.__sent[0].payload.requestId, true)
+    assert.equal(await promise, null)
   }
-  assert.equal(globalThis.__sent.length, 0)
 })
 
 test('وضع غير معروف يُعامل كالافتراضي فيسأل', async () => {
@@ -208,10 +268,10 @@ test('الموافقة تُرجع null فيُنفَّذ الإجراء', async (
   assert.equal(await promise, null)
 })
 
-test('قراءة ملف حساس طلبٌ غير مدمّر', async () => {
+test('قراءة ملف حساس طلب حرج يُبرز', async () => {
   const { promise, requests } = startGate('read_file', { path: '.env' })
   await tick()
-  assert.equal(requests()[0].payload.danger, false)
+  assert.equal(requests()[0].payload.danger, true)
   answerApproval(requests()[0].payload.requestId, true)
   assert.equal(await promise, null)
 })

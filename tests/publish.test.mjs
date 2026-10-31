@@ -13,6 +13,7 @@ test('validateRepoName يقبل الأسماء الصالحة ويرفض غير�
   assert.equal(P.validateRepoName('my-site.v2'), 'my-site.v2')
   assert.throws(() => P.validateRepoName('my site'))
   assert.throws(() => P.validateRepoName('../x'))
+  assert.throws(() => P.validateRepoName('..'))
 })
 
 test('listSiteFiles يتجاهل node_modules ويعيد المسارات بشرطات مائلة', () => {

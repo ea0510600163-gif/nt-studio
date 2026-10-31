@@ -45,7 +45,21 @@ export interface ModelRef {
 
 export type PermissionMode = 'ask' | 'full'
 
+export type Lang = 'ar' | 'en'
+
+export const DEFAULT_MAX_STEPS = 2000
+export const DEFAULT_COMMAND_TIMEOUT_SEC = 900
+export const DEFAULT_MAX_OUTPUT_TOKENS = 64000
+export const DEFAULT_COMPACT_AT_PERCENT = 85
+export const DEFAULT_MAX_RUN_MS = 14_400_000
+export const DEFAULT_MAX_TOTAL_STEPS = 5000
+
+export type BudgetStopReason = 'max_steps' | 'max_run_ms' | 'max_total_steps'
+
+export type RunEndReason = 'done' | 'stopped' | 'error' | BudgetStopReason
+
 export interface Settings {
+  language: Lang
   workspaceRoot: string
   maxSteps: number
   commandTimeoutSec: number
@@ -56,7 +70,6 @@ export interface Settings {
   defaultModel: ModelRef | null
   fallbackModel: ModelRef | null
   permissionMode: PermissionMode
-  approvalMode: boolean
   persona?: string
   studioPrompt?: string
   agentPrompt?: string
@@ -74,7 +87,9 @@ export interface ApprovalRequest {
 export interface SkillInfo {
   id: string
   label: string
+  labelAr?: string
   description: string
+  descriptionAr?: string
   content: string
   isDefault?: boolean
 }
@@ -149,6 +164,7 @@ export type ChatItem =
       name: string
       input: unknown
       status: 'running' | 'ok' | 'error'
+      pending?: boolean
       output?: string
       ms?: number
       image?: string
@@ -168,6 +184,7 @@ export type AgentEvent =
   | { t: 'thinking_delta'; sessionId: string; id: string; text: string; __seq?: number }
   | { t: 'thinking_reset'; sessionId: string; __seq?: number }
   | { t: 'assistant_done'; sessionId: string; __seq?: number }
+  | { t: 'tool_pending'; sessionId: string; callId: string; name: string; __seq?: number }
   | { t: 'tool_start'; sessionId: string; callId: string; name: string; input: unknown; __seq?: number }
   | { t: 'tool_progress'; sessionId: string; callId: string; output: string; __seq?: number }
   | {
@@ -189,7 +206,7 @@ export type AgentEvent =
   | {
       t: 'run_end'
       sessionId: string
-      reason: 'done' | 'stopped' | 'error' | 'max_steps'
+      reason: RunEndReason
       __seq?: number
     }
 
@@ -203,6 +220,7 @@ export interface PreviewState {
   open: boolean
   errors: number
   boundsEpoch: number
+  ownerSessionId?: string | null
 }
 
 export type ComputerAgentStatus = 'idle' | 'thinking' | 'acting' | 'waiting' | 'paused' | 'takeover' | 'done' | 'error'
@@ -274,6 +292,7 @@ export interface ComputerState {
   studioMinimized: boolean
   stuck: ComputerStuckState | null
   errorMessage?: string
+  ownerSessionId?: string | null
 }
 
 export interface Bounds {

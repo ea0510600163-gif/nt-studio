@@ -1,4 +1,6 @@
-import type { Block, Msg } from '../providers/types'
+import type { Block, Msg, MsgOrigin } from '../providers/types'
+
+const COMPACTION_HEADER = '[ملخص تلقائي لما سبق — ضُغط السياق]'
 
 export function estimateTokens(system: string, msgs: Msg[], toolsChars = 0): number {
   let chars = system.length + toolsChars
@@ -16,13 +18,13 @@ export function estimateTokens(system: string, msgs: Msg[], toolsChars = 0): num
   return Math.ceil(chars / 3.2) + images * 1500
 }
 
-export const ERROR_RESULT_LIMIT = 4000
-export const ERROR_RESULT_LIMIT_HARD = 1200
-export const MAX_PRESERVED_ERROR_CHARS = 12000
-export const SUMMARY_MIN_CHARS = 300
-export const SUMMARY_MIN_PATHS = 2
+const ERROR_RESULT_LIMIT = 4000
+const ERROR_RESULT_LIMIT_HARD = 1200
+const MAX_PRESERVED_ERROR_CHARS = 12000
+const SUMMARY_MIN_CHARS = 300
+const SUMMARY_MIN_PATHS = 2
 
-const PATH_RE = /[A-Za-z0-9_~.\-][A-Za-z0-9_~.\-/]*\.[A-Za-z0-9]{1,5}\b/g
+const PATH_RE = /[A-Za-z0-9_~.\\/:-][A-Za-z0-9_~.\\/:-]*\.[A-Za-z0-9]{1,5}\b/g
 
 function extractPaths(text: string): string[] {
   return [...new Set(text.match(PATH_RE) ?? [])]
@@ -95,10 +97,21 @@ export function dropStaleImages(msgs: Msg[]): boolean {
 }
 
 export function persistable(m: Msg): Msg {
-  return { role: m.role, at: m.at, content: m.content.map((b): Block => (b.type === 'tool_result' && b.images ? { ...b, images: undefined, content: b.images.length ? b.content + '\n[لقطة شاشة]' : b.content } : b)) }
+  return { role: m.role, at: m.at, origin: m.origin, content: m.content.map((b): Block => (b.type === 'tool_result' && b.images ? { ...b, images: undefined, content: b.images.length ? b.content + '\n[لقطة شاشة]' : b.content } : b)) }
 }
 
-export interface UserRequest {
+const LEGACY_SYSTEM_PREFIXES = ['The human has taken over', 'قُطع ردك عند حد الإخراج', 'ردّك السابق كان فارغاً']
+
+export function originOf(m: Msg): MsgOrigin {
+  if (m.origin) return m.origin
+  if (m.content.some((b) => b.type === 'tool_result')) return 'tool'
+  const first = m.content[0]
+  if (first?.type !== 'text') return 'human'
+  if (first.text.startsWith(COMPACTION_HEADER)) return 'compaction'
+  return LEGACY_SYSTEM_PREFIXES.some((p) => first.text.startsWith(p)) ? 'system' : 'human'
+}
+
+interface UserRequest {
   index: number
   text: string
   images: { mediaType: string; data: string }[]
@@ -107,7 +120,7 @@ export interface UserRequest {
 export function lastUserRequest(msgs: Msg[]): UserRequest | null {
   for (let k = msgs.length - 1; k >= 0; k--) {
     const m = msgs[k]
-    if (m.role !== 'user') continue
+    if (m.role !== 'user' || originOf(m) !== 'human') continue
     return {
       index: k,
       text: m.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim(),
@@ -121,7 +134,7 @@ function transcript(msgs: Msg[], maxChars = 100000): string {
   const lines: string[] = []
   for (const m of msgs) {
     for (const b of m.content) {
-      if (b.type === 'text') lines.push(`${m.role === 'user' ? 'المستخدم' : 'الوكيل'}: ${b.text.slice(0, 1500)}`)
+      if (b.type === 'text') lines.push(`${m.role === 'assistant' ? 'الوكيل' : originOf(m) === 'human' ? 'المستخدم' : 'النظام'}: ${b.text.slice(0, 1500)}`)
       else if (b.type === 'tool_use') lines.push(`→ ${b.name}(${JSON.stringify(b.input).slice(0, 220)})`)
       else if (b.type === 'tool_result') lines.push(`← ${b.is_error ? '[خطأ] ' : ''}${b.content.slice(0, 350).replace(/\n+/g, ' ⏎ ')}`)
     }
@@ -130,16 +143,16 @@ function transcript(msgs: Msg[], maxChars = 100000): string {
   return all.length <= maxChars ? all : all.slice(0, maxChars * 0.35) + '\n[... جزء أوسط محذوف ...]\n' + all.slice(-maxChars * 0.65)
 }
 
-export const SUMMARY_PROMPT = `You compress the working history of an autonomous coding agent so it can continue seamlessly. Write a DENSE summary (max ~900 words) in the SAME language as the user's messages, as bullet sections:
-1. الهدف: what the user asked + any later changes/preferences.
-2. القرارات: stack, design identity, architecture decisions and WHY.
-3. المنجز: files created/changed (exact paths), features done, commands that worked (exact).
-4. الأخطاء: problems hit, root causes, what fixed them (so they are not repeated).
-5. الحالة الحالية: what is running (processes, ports), what is verified, what is NOT.
+const SUMMARY_PROMPT = `The text below is the working history of an autonomous coding agent that needs to continue seamlessly. A useful compressed record is a dense summary (max ~900 words) in the same language as the user's messages, as bullet sections:
+1. الهدف: what the user asked plus any later changes or preferences.
+2. القرارات: stack, design identity, architecture decisions and their reasons.
+3. المنجز: files created or changed (exact paths), features done, commands that worked (exact).
+4. الأخطاء: problems hit, root causes, what fixed them.
+5. الحالة الحالية: what is running (processes, ports), what is verified and what is not.
 6. الخطوة التالية: the concrete next actions.
-Keep exact file paths, commands, ports, error messages that matter. No fluff.`
+Exact file paths, commands, ports and relevant error messages are preserved.`
 
-export function splitForCompaction(msgs: Msg[], keep = 10): { old: Msg[]; recent: Msg[] } | null {
+function splitForCompaction(msgs: Msg[], keep = 10): { old: Msg[]; recent: Msg[] } | null {
   if (msgs.length <= keep + 2) return null
   for (let i = msgs.length - keep; i >= 2; i--) {
     if (msgs[i].role === 'assistant') return { old: msgs.slice(0, i), recent: msgs.slice(i) }
@@ -160,6 +173,6 @@ export async function buildCompacted(msgs: Msg[], summarize: (prompt: string, te
     if (s.length < SUMMARY_MIN_CHARS) return null
     if (paths.filter((p) => s.includes(p)).length < 1) return null
   }
-  const text = `[ملخص تلقائي لما سبق — ضُغط السياق]\nالطلب الأصلي: ${(first?.text ?? '').slice(0, 3000)}\n\n${summary}\n\n(تابع العمل من الحالة الحالية دون إعادة ما أُنجز. للتفاصيل راجع .agent/PROJECT.md وTODO.md.)`
-  return [{ role: 'user', content: [{ type: 'text', text }] }, ...parts.recent]
+  const text = `${COMPACTION_HEADER}\nالطلب الأصلي: ${(first?.text ?? '').slice(0, 3000)}\n\n${summary}\n\n(الحالة الحالية محفوظة؛ التفاصيل الكاملة في .agent/PROJECT.md وTODO.md.)`
+  return [{ role: 'user', origin: 'compaction', content: [{ type: 'text', text }] }, ...parts.recent]
 }

@@ -1,11 +1,12 @@
 import { safeStorage } from 'electron'
 import type { ModelInfo, ModelRef, ProviderInput, ProviderPublic, Settings } from '@shared/types'
-import { DEFAULT_SETTINGS, deriveApproval } from '../config'
-import { OPENCODE_GO, catalogFor } from '../../shared/catalogs.ts'
-import { mergeModelLists } from '../../shared/modelMeta.ts'
-import { fetchModelList } from '../providers/llm.ts'
-import { registerSecret } from '../logger'
-import { uid } from '../util'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../config'
+import { OPENCODE_GO, catalogFor } from '../../shared/catalogs'
+import { mergeModelLists } from '../../shared/modelMeta'
+import { inferModel } from '../../shared/models'
+import { fetchModelList } from '../providers/llm'
+import { log, registerSecret } from '../logger'
+import { uid } from '../util/index'
 import { db } from './db'
 
 interface StoredProvider extends Omit<ProviderPublic, 'hasKey'> {}
@@ -14,44 +15,16 @@ let settingsCache: Settings | null = null
 let providersCache: ProviderPublic[] | null = null
 const keyCache = new Map<string, string>()
 
-function migrateHighLimits(raw: Partial<Settings> | undefined): Partial<Settings> | undefined {
-  if (!raw) return raw
-  if (!db().get('kv', 'budget2hMigrated')) {
-    const b: Partial<Settings> = { ...raw }
-    if ((b.maxRunMs ?? 0) < 7_200_000) {
-      b.maxRunMs = 7_200_000
-      db().put('kv', 'settings', { ...DEFAULT_SETTINGS(), ...b })
-    }
-    db().put('kv', 'budget2hMigrated', { v: 1 })
-    raw = b
-  }
-  if (db().get('kv', 'highLimitsMigrated')) return raw
-  const next: Partial<Settings> = { ...raw }
-  let changed = false
-  if ((next.maxOutputTokens ?? 0) < 64000) { next.maxOutputTokens = 64000; changed = true }
-  if ((next.maxSteps ?? 0) < 800) { next.maxSteps = 800; changed = true }
-  if ((next.commandTimeoutSec ?? 0) < 600) { next.commandTimeoutSec = 600; changed = true }
-  if ((next.compactAtPercent ?? 0) < 85) { next.compactAtPercent = 85; changed = true }
-  if (changed) {
-    db().put('kv', 'settings', { ...DEFAULT_SETTINGS(), ...next })
-    db().put('kv', 'highLimitsMigrated', { v: 1 })
-    return next
-  }
-  db().put('kv', 'highLimitsMigrated', { v: 1 })
-  return raw
-}
-
 export function getSettings(): Settings {
   if (!settingsCache) {
     const raw = db().get<Partial<Settings>>('kv', 'settings')
-    const migrated = migrateHighLimits(raw)
-    settingsCache = Object.freeze(deriveApproval({ ...DEFAULT_SETTINGS(), ...(migrated ?? {}) })) as Settings
+    settingsCache = Object.freeze(normalizeSettings({ ...DEFAULT_SETTINGS(), ...(raw ?? {}) })) as Settings
   }
   return settingsCache
 }
 
 export function setSettings(patch: Partial<Settings>): Settings {
-  const next = deriveApproval({ ...getSettings(), ...patch })
+  const next = normalizeSettings({ ...getSettings(), ...patch })
   settingsCache = Object.freeze(next) as Settings
   db().put('kv', 'settings', next)
   return next
@@ -64,14 +37,14 @@ export function syncOpencodeCatalog() {
   let changed = false
   for (const p of db().all<StoredProvider>('providers')) {
     if (!p.opencode) continue
-    db().put('providers', p.id, { ...p, models: OPENCODE_GO.models })
+    db().put('providers', p.id, { ...p, models: mergeModelLists(Array.isArray(p.models) ? p.models : [], OPENCODE_GO.models) })
     changed = true
   }
   db().put('kv', 'opencodeCatalogVersion', { v: OPENCODE_CATALOG_VERSION })
   if (changed) providersCache = null
 }
 
-export function applyLiveCatalog(id: string, models: ModelInfo[]): boolean {
+function applyLiveCatalog(id: string, models: ModelInfo[]): boolean {
   const p = getProvider(id)
   if (!p || !models.length) return false
   const next = mergeModelLists(p.models, models)
@@ -90,7 +63,9 @@ export async function refreshProviderCatalogs(): Promise<boolean> {
     try {
       const models = await fetchModelList(p.baseUrl, key, p.apiStyle)
       if (applyLiveCatalog(p.id, models)) changed = true
-    } catch {}
+    } catch (e) {
+      log.warn(`تعذّر تحديث كتالوج المزوّد ${p.name}`, String(e))
+    }
   }
   return changed
 }
@@ -99,7 +74,7 @@ export function listProviders(): ProviderPublic[] {
   if (!providersCache)
     providersCache = db()
       .all<StoredProvider>('providers')
-      .map((p) => ({ ...p, hasKey: !!db().get('secrets', p.id) }))
+      .map((p) => ({ ...p, models: Array.isArray(p.models) ? p.models : [], hasKey: !!db().get('secrets', `prov:${p.id}`) }))
   return providersCache
 }
 
@@ -108,30 +83,43 @@ export function getProvider(id: string): ProviderPublic | undefined {
 }
 
 export function saveProvider(input: ProviderInput): ProviderPublic {
-  const id = input.id || uid('prv_')
+  const id = typeof input.id === 'string' && input.id ? input.id : uid('prv_')
+  const baseUrl = String(input.baseUrl ?? '').trim()
+  if (!/^https?:\/\/[^/\s]+/i.test(baseUrl)) throw new Error('رابط غير صالح — مثال: https://api.example.com/v1')
+  const apiStyle = input.apiStyle
+  if (apiStyle !== 'openai' && apiStyle !== 'anthropic' && apiStyle !== 'responses') throw new Error('نوع الواجهة غير معروف')
+  const apiKey = input.apiKey?.trim() ?? ''
+  if (apiKey && !safeStorage.isEncryptionAvailable()) throw new Error('التشفير غير متاح على هذا الجهاز؛ لن يُحفظ المفتاح كنص صريح.')
+  const encryptedKey = apiKey ? safeStorage.encryptString(apiKey).toString('base64') : ''
   const stored: StoredProvider = {
     id,
-    name: input.name.trim() || 'مزود',
-    baseUrl: input.baseUrl.trim().replace(/\/+$/, ''),
-    apiStyle: input.apiStyle,
-    models: input.models,
+    name: String(input.name ?? '').trim() || 'مزود',
+    baseUrl: baseUrl.replace(/\/+$/, ''),
+    apiStyle,
+    models: Array.isArray(input.models) ? input.models.filter((m) => m && typeof (m as { id?: unknown }).id === 'string') : [],
     opencode: input.opencode
   }
   db().put('providers', id, stored)
-  if (input.apiKey && input.apiKey.trim()) {
-    if (!safeStorage.isEncryptionAvailable()) throw new Error('التشفير غير متاح على هذا الجهاز؛ لن يُحفظ المفتاح كنص صريح.')
-    db().put('secrets', id, { enc: safeStorage.encryptString(input.apiKey.trim()).toString('base64') })
-    keyCache.set(id, input.apiKey.trim())
-    registerSecret(input.apiKey.trim())
+  if (apiKey) {
+    db().put('secrets', `prov:${id}`, { enc: encryptedKey })
+    keyCache.set(id, apiKey)
+    registerSecret(apiKey)
   }
   const s = getSettings()
-  if (!s.defaultModel && stored.models[0]) setSettings({ defaultModel: { providerId: id, modelId: stored.models[0].id } })
+  const first = stored.models[0] ? { providerId: id, modelId: stored.models[0].id } : null
+  const missing = (ref: ModelRef | null): boolean =>
+    !!ref && ref.providerId === id && !stored.models.some((m) => m.id === ref.modelId)
+  const patch: Partial<Settings> = {}
+  if (!s.defaultModel || missing(s.defaultModel)) patch.defaultModel = first
+  if (missing(s.fallbackModel)) patch.fallbackModel = null
+  if (Object.keys(patch).length) setSettings(patch)
   providersCache = null
-  return { ...stored, hasKey: !!db().get('secrets', id) }
+  return { ...stored, hasKey: !!db().get('secrets', `prov:${id}`) }
 }
 
 export function removeProvider(id: string) {
   db().del('providers', id)
+  db().del('secrets', `prov:${id}`)
   db().del('secrets', id)
   keyCache.delete(id)
   providersCache = null
@@ -145,12 +133,19 @@ export function removeProvider(id: string) {
 export function getKey(id: string): string {
   const hit = keyCache.get(id)
   if (hit !== undefined) return hit
-  const rec = db().get<{ enc: string }>('secrets', id)
+  const legacy = db().get<{ enc: string }>('secrets', id)
+  const rec = db().get<{ enc: string }>('secrets', `prov:${id}`) ?? legacy
   if (!rec) return ''
   try {
     const key = safeStorage.decryptString(Buffer.from(rec.enc, 'base64'))
     registerSecret(key)
     keyCache.set(id, key)
+    if (legacy) {
+      try {
+        db().put('secrets', `prov:${id}`, legacy)
+        db().del('secrets', id)
+      } catch {}
+    }
     return key
   } catch {
     return ''
@@ -172,14 +167,12 @@ export function resolveModel(ref: ModelRef | null | undefined): ResolvedTarget |
   return { provider: { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, apiKey: getKey(p.id), opencode: p.opencode }, model }
 }
 
-function inferModel(id: string): ModelInfo {
-  try { const { inferModel: inf } = require('../../shared/models') as { inferModel: (id: string) => ModelInfo }; return inf(id) } catch { return { id, tools: true, vision: false, contextWindow: 128000 } }
-}
-
 export function listVisionModel(): ResolvedTarget | null {
   for (const p of listProviders()) {
+    const key = getKey(p.id)
+    if (!key && !/localhost|127\.0\.0\.1/.test(p.baseUrl)) continue
     const m = p.models.find((x) => x.vision)
-    if (m) return { provider: { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, apiKey: getKey(p.id), opencode: p.opencode }, model: m }
+    if (m) return { provider: { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, apiKey: key, opencode: p.opencode }, model: m }
   }
   return null
 }

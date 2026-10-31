@@ -42,9 +42,11 @@ export const skillTools: Tool[] = [
     schema: schema(
       {
         id: { type: 'string', description: 'English kebab-case skill identifier (e.g. "cyber-ui-design")' },
-        label: { type: 'string', description: 'Display title of the skill (e.g. "تصميم واجهات هندسية فاخرة")' },
-        description: { type: 'string', description: 'Concise 1-line summary of what the skill does' },
-        content: { type: 'string', description: 'Full markdown guide/instructions of the skill' }
+        label: { type: 'string', description: 'Short professional English display title (e.g. "futuristic UI architect")' },
+        labelAr: { type: 'string', description: 'Optional Arabic display title shown only in the Arabic UI' },
+        description: { type: 'string', description: 'Concise 1-line English summary of what the skill does' },
+        descriptionAr: { type: 'string', description: 'Optional Arabic 1-line summary shown only in the Arabic UI' },
+        content: { type: 'string', description: 'Full English markdown guide/instructions of the skill' }
       },
       ['id', 'label', 'description', 'content']
     ),
@@ -53,7 +55,9 @@ export const skillTools: Tool[] = [
       const saved = saveSkill(dir, {
         id: String(i.id ?? ''),
         label: String(i.label ?? ''),
+        labelAr: String(i.labelAr ?? ''),
         description: String(i.description ?? ''),
+        descriptionAr: String(i.descriptionAr ?? ''),
         content: String(i.content ?? '')
       })
       send('skills:changed', null)

@@ -41,12 +41,35 @@ export const APP_ALIASES: Record<string, string> = {
   'الطرفية': 'wt.exe',
   taskmgr: 'taskmgr.exe',
   'مدير المهام': 'taskmgr.exe',
+  photoshop: 'photoshop.exe',
+  'فوتوشوب': 'photoshop.exe',
+  illustrator: 'illustrator.exe',
+  'اليستريتور': 'illustrator.exe',
+  indesign: 'indesign.exe',
+  'انديزاين': 'indesign.exe',
+  premiere: 'adobe premiere pro.exe',
+  'بريمير': 'adobe premiere pro.exe',
+  figma: 'figma.exe',
+  'فيجما': 'figma.exe',
+  blender: 'blender.exe',
+  'بلندر': 'blender.exe',
+  vlc: 'vlc.exe',
+  obs: 'obs64.exe',
+  discord: 'discord.exe',
+  'ديسكورد': 'discord.exe',
+  telegram: 'telegram.exe',
+  'تيليجرام': 'telegram.exe',
+  whatsapp: 'whatsapp.exe',
+  'واتساب': 'whatsapp.exe',
+  spotify: 'spotify.exe',
+  'سبوتيفاي': 'spotify.exe',
+  zoom: 'zoom.exe',
+  'زوم': 'zoom.exe',
+  wordpad: 'write.exe',
+  'الدفتر': 'write.exe',
+  winrar: 'winrar.exe',
+  'وينرار': 'winrar.exe',
   settings: 'ms-settings:',
   'الاعدادات': 'ms-settings:',
   'الإعدادات': 'ms-settings:'
-}
-
-export function resolveAppAlias(raw: string): string {
-  const q = raw.trim().toLowerCase()
-  return APP_ALIASES[q] ?? raw
 }

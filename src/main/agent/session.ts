@@ -2,7 +2,7 @@ import type { ModelRef, ProjectInfo, SessionInfo, SessionMode, TodoItem } from '
 import { db } from '../store/db'
 import { getProject } from '../workspace/projects'
 import type { Msg } from '../providers/types'
-import { uid } from '../util'
+import { uid } from '../util/index'
 import { normalizeMemory, type AgentMemory } from './agentMemory'
 
 interface SessionMeta {
@@ -13,14 +13,13 @@ interface SessionMeta {
   resumable: boolean
   plan: TodoItem[]
   model: ModelRef | null
-  runStartedAt: number | null
   cumulativeSteps: number
   mode?: SessionMode
   memory?: AgentMemory | null
   cost?: number
 }
 
-export interface PendingUserMessage {
+interface PendingUserMessage {
   text: string
   images?: { mediaType: string; data: string }[]
 }
@@ -33,35 +32,48 @@ export class Session {
   children = new Set<AbortController>()
   private childAbortHandlers = new Map<AbortController, () => void>()
   project: ProjectInfo | null = null
+  id: string
+  projectId: string | null
+  title: string
+  messages: Msg[]
+  plan: TodoItem[]
+  model: ModelRef | null
+  resumable: boolean
+  updatedAt: number
+  cumulativeSteps: number
+  mode: SessionMode
+  memory: AgentMemory | null
+  cost: number
   constructor(
-    public id: string,
-    public projectId: string | null,
-    public title: string,
-    public messages: Msg[] = [],
-    public plan: TodoItem[] = [],
-    public model: ModelRef | null = null,
-    public resumable = false,
-    public updatedAt = Date.now(),
-    public runStartedAt: number | null = null,
-    public cumulativeSteps = 0,
-    public mode: SessionMode = 'studio',
-    public memory: AgentMemory | null = null,
-    public cost = 0
+    id: string,
+    projectId: string | null,
+    title: string,
+    messages: Msg[] = [],
+    plan: TodoItem[] = [],
+    model: ModelRef | null = null,
+    resumable = false,
+    updatedAt = Date.now(),
+    cumulativeSteps = 0,
+    mode: SessionMode = 'studio',
+    memory: AgentMemory | null = null,
+    cost = 0
   ) {
+    this.id = id
+    this.projectId = projectId
+    this.title = title
+    this.messages = messages
+    this.plan = plan
+    this.model = model
+    this.resumable = resumable
+    this.updatedAt = updatedAt
+    this.cumulativeSteps = cumulativeSteps
+    this.mode = mode
+    this.memory = memory
+    this.cost = cost
     if (projectId) this.project = getProject(projectId) ?? null
   }
   meta(): SessionMeta {
-    return { id: this.id, projectId: this.projectId, title: this.title, updatedAt: this.updatedAt, resumable: this.resumable, plan: this.plan, model: this.model, runStartedAt: this.runStartedAt, cumulativeSteps: this.cumulativeSteps, mode: this.mode, memory: this.memory, cost: this.cost }
-  }
-  startRunBudget(now = Date.now()): void {
-    this.runStartedAt = now
-    this.cumulativeSteps = 0
-    this.save()
-  }
-  clearRunBudget(): void {
-    this.runStartedAt = null
-    this.cumulativeSteps = 0
-    this.save()
+    return { id: this.id, projectId: this.projectId, title: this.title, updatedAt: this.updatedAt, resumable: this.resumable, plan: this.plan, model: this.model, cumulativeSteps: this.cumulativeSteps, mode: this.mode, memory: this.memory, cost: this.cost }
   }
   info(): SessionInfo {
     return { id: this.id, projectId: this.projectId, title: this.title, updatedAt: this.updatedAt, running: this.running, mode: this.mode }
@@ -110,6 +122,12 @@ function remember(s: Session) {
   }
 }
 
+const DEFAULT_TITLES = new Set(['محادثة جديدة', 'إيجنت الكمبيوتر', 'وكيل المتصفح'])
+
+export function isDefaultSessionTitle(title: string): boolean {
+  return DEFAULT_TITLES.has(title)
+}
+
 export function createSession(mode: SessionMode = 'studio'): Session {
   const s = new Session(uid('ses_'), null, mode === 'agent' ? 'إيجنت الكمبيوتر' : 'محادثة جديدة')
   s.mode = mode
@@ -123,7 +141,7 @@ export function getSession(id: string): Session | undefined {
   if (hit) return hit
   const m = db().get<SessionMeta>('sessions', id)
   if (!m) return undefined
-  const s = new Session(m.id, m.projectId, m.title, db().msgs<Msg>(id), m.plan ?? [], m.model ?? null, m.resumable, m.updatedAt, m.runStartedAt ?? null, m.cumulativeSteps ?? 0, m.mode ?? 'studio', normalizeMemory(m.memory), m.cost ?? 0)
+  const s = new Session(m.id, m.projectId, m.title, db().msgs<Msg>(id), Array.isArray(m.plan) ? m.plan : [], m.model ?? null, m.resumable, m.updatedAt, m.cumulativeSteps ?? 0, m.mode ?? 'studio', normalizeMemory(m.memory), m.cost ?? 0)
   remember(s)
   return s
 }
@@ -133,7 +151,7 @@ export function openOrCreate(mode: SessionMode = 'studio'): Session {
   const m =
     mode === 'agent'
       ? all.find((x) => x.mode === 'agent')
-      : all.find((x) => x.mode !== 'agent' && (x.projectId || x.title !== 'محادثة جديدة'))
+      : all.find((x) => x.mode !== 'agent' && (x.projectId || !isDefaultSessionTitle(x.title)))
   if (m) {
     const s = getSession(m.id)
     if (s) return s
@@ -145,7 +163,7 @@ export function pruneEmptySessions(keepRecent = 5): number {
   const metas = db().all<SessionMeta>('sessions').sort((a, b) => b.updatedAt - a.updatedAt)
   let removed = 0
   for (const m of metas.slice(keepRecent)) {
-    if (m.projectId || (m.title !== 'محادثة جديدة' && m.title !== 'وكيل المتصفح') || live.has(m.id)) continue
+    if (m.projectId || !isDefaultSessionTitle(m.title) || live.has(m.id)) continue
     db().msgDelete(m.id)
     db().del('sessions', m.id)
     removed++
@@ -189,5 +207,3 @@ export function latestSessionForProject(projectId: string): Session | undefined 
 }
 
 export const allLive = () => [...live.values()]
-
-export { toChatItems } from './chatItems'

@@ -1,8 +1,9 @@
 import type { ChatItem } from '@shared/types'
+import { isEnglish } from './lang'
 
 export type ToolItem = Extract<ChatItem, { kind: 'tool' }>
 export type AssistantItem = Extract<ChatItem, { kind: 'assistant' }>
-export type NoticeItem = Extract<ChatItem, { kind: 'notice' }>
+type NoticeItem = Extract<ChatItem, { kind: 'notice' }>
 export type ThinkingItem = Extract<ChatItem, { kind: 'thinking' }>
 
 export type Row =
@@ -11,14 +12,9 @@ export type Row =
   | { type: 'think'; key: string; item: ThinkingItem }
   | { type: 'notice'; key: string; item: NoticeItem }
 
-export const BOOT_TASK = '__boot'
-export const BOOT_LABEL = 'التهيئة والاستكشاف'
+const BOOT_TASK = '__boot'
 
-export function groupTitle(rows: Row[], task: string): string {
-  const first = rows[0]
-  const text = first && 'taskText' in first.item ? first.item.taskText : undefined
-  return text || (task === BOOT_TASK ? BOOT_LABEL : 'مهمة')
-}
+const en = (): boolean => isEnglish()
 
 export type Segment =
   | { type: 'item'; item: ChatItem }
@@ -43,7 +39,7 @@ function rowOf(item: ChatItem): Row {
 
 const taskOf = (i: ChatItem): string => ('task' in i && i.task ? i.task : BOOT_TASK)
 
-export function groupTasks(items: ChatItem[], running: boolean): Segment[] {
+export function groupTasks(items: readonly ChatItem[], running: boolean): Segment[] {
   const out: Segment[] = []
   let i = 0
 
@@ -111,11 +107,34 @@ export function groupTurns(segs: Segment[], running: boolean): Block[] {
   }
   flush(running)
 
-  if (running) for (let n = blocks.length - 1; n >= 0; n--) {
-    const b = blocks[n]
-    if (b.type === 'turn') { b.live = true; break }
-  }
+  const last = blocks[blocks.length - 1]
+  if (running && last && last.type === 'turn') last.live = true
   return blocks
+}
+
+export interface History {
+  items: readonly ChatItem[]
+  cut: number
+  head: Block[]
+  blocks: Block[]
+}
+
+function lastUserIndex(items: readonly ChatItem[]): number {
+  for (let k = items.length - 1; k >= 0; k--) if (items[k].kind === 'user') return k
+  return -1
+}
+
+function headUnchanged(prev: History, items: readonly ChatItem[], cut: number): boolean {
+  if (prev.cut !== cut) return false
+  for (let k = 0; k < cut; k++) if (prev.items[k] !== items[k]) return false
+  return true
+}
+
+export function groupHistory(items: readonly ChatItem[], running: boolean, prev: History | null): History {
+  const cut = Math.max(lastUserIndex(items), 0)
+  const head = prev && headUnchanged(prev, items, cut) ? prev.head : groupTurns(groupTasks(items.slice(0, cut), false), false)
+  const tail = groupTurns(groupTasks(items.slice(cut), running), running)
+  return { items, cut, head, blocks: [...head, ...tail] }
 }
 
 export type FlowEntry =
@@ -147,6 +166,11 @@ export function flowOf(work: Segment[]): FlowEntry[] {
 }
 
 export function formatDuration(ms: number): string {
+  if (en()) {
+    if (ms < 1000) return `${Math.round(ms)}ms`
+    const s = Math.round(ms / 1000)
+    return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
+  }
   if (ms < 1000) return `${Math.round(ms)}ث`
   const s = Math.round(ms / 1000)
   return s < 60 ? `${s}ث` : `${Math.floor(s / 60)}د ${s % 60}ث`

@@ -1,13 +1,13 @@
-import { errMsg, uid } from '../util.ts'
-import { catalogFor } from '../../shared/catalogs.ts'
-import { enrichModel, metaFromItem, modelId } from '../../shared/modelMeta.ts'
-import type { ApiStyle, ModelInfo } from '../../shared/types.ts'
-import { anthropicBlocks, newAnthropicState, reduceAnthropic } from './anthropicParse.ts'
-import { devPatches } from './modelDev.ts'
-import { opencodeHeaders } from './opencode/headers.ts'
-import { responses } from './responses.ts'
-import { parseArgs, postSse } from './transport.ts'
-import { truncationVerdict } from './truncation.ts'
+import { errMsg, uid } from '../util/index'
+import { catalogFor } from '../../shared/catalogs'
+import { enrichModel, metaFromItem, modelId } from '../../shared/modelMeta'
+import type { ApiStyle, ModelInfo } from '../../shared/types'
+import { anthropicBlocks, newAnthropicState, reduceAnthropic } from './anthropicParse'
+import { devPatches } from './modelDev'
+import { opencodeHeaders } from './opencode/headers'
+import { responses } from './responses'
+import { parseArgs, postSse } from './transport'
+import { truncationVerdict } from './truncation'
 import {
   type Block,
   type ImageData,
@@ -17,21 +17,22 @@ import {
   type LlmResult,
   type LlmUsage,
   type Msg
-} from './types.ts'
-import { encodeMessagesXml, parseXmlCalls, xmlToolsPrompt } from './xmlTools.ts'
+} from './types'
+import { encodeMessagesXml, parseXmlCalls, xmlToolsPrompt } from './xmlTools'
 
 const completionTokenProviders = new Set<string>()
 
 export async function callLlm(req: LlmRequest, h: LlmHandlers): Promise<LlmResult> {
   const native = req.target.model.tools && req.tools.length > 0
   const onThinking = h.onThinking ?? (() => {})
+  const onToolStart = h.onToolStart ?? (() => {})
   const vision = req.target.model.vision
   if (!native) {
-    if (!req.tools.length) return dispatchStyle(req, h.onText, onThinking, vision, false)
+    if (!req.tools.length) return dispatchStyle(req, h.onText, onThinking, onToolStart, vision, false)
     return runXml(req, h)
   }
   try {
-    return await dispatchStyle(req, h.onText, onThinking, vision, true)
+    return await dispatchStyle(req, h.onText, onThinking, onToolStart, vision, true)
   } catch (e) {
     if (!isNativeToolRejection400(e)) throw e
     return await runXml(req, h)
@@ -41,7 +42,7 @@ export async function callLlm(req: LlmRequest, h: LlmHandlers): Promise<LlmResul
 const NATIVE_TOOL_400_RE =
   /unknown function|no such function|function[^.]{0,60}not (found|supported|available)|does? not support[^.]{0,80}tool|tools?[^.]{0,60}not supported|unsupported[^.]{0,60}tool|invalid[^.]{0,60}tool|schema|additional ?propert|function call/i
 
-export function isNativeToolRejection400(e: unknown): boolean {
+function isNativeToolRejection400(e: unknown): boolean {
   return e instanceof LlmError && e.status === 400 && NATIVE_TOOL_400_RE.test(e.message ?? '')
 }
 
@@ -49,15 +50,16 @@ function dispatchStyle(
   req: LlmRequest,
   onText: (s: string) => void,
   onThinking: (s: string) => void,
+  onToolStart: (id: string, name: string) => void,
   vision: boolean,
   native: boolean
 ): Promise<LlmResult> {
   const style = req.target.model.apiStyle ?? req.target.provider.apiStyle
   return style === 'anthropic'
-    ? anthropic(req, onText, onThinking, vision, native)
+    ? anthropic(req, onText, onThinking, onToolStart, vision, native)
     : style === 'responses'
-      ? responses(req, onText, onThinking, vision, native)
-      : openai(req, onText, onThinking, vision, native)
+      ? responses(req, onText, onThinking, onToolStart, vision, native)
+      : openai(req, onText, onThinking, onToolStart, vision, native)
 }
 
 async function runXml(req: LlmRequest, h: LlmHandlers): Promise<LlmResult> {
@@ -65,7 +67,7 @@ async function runXml(req: LlmRequest, h: LlmHandlers): Promise<LlmResult> {
   r.system = req.system + xmlToolsPrompt(req.tools)
   r.messages = encodeMessagesXml(req.messages)
   const filter = xmlStreamFilter(h.onText)
-  const res = await dispatchStyle(r, filter.push, h.onThinking ?? (() => {}), req.target.model.vision, false)
+  const res = await dispatchStyle(r, filter.push, h.onThinking ?? (() => {}), () => {}, req.target.model.vision, false)
   filter.end()
   const text = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('')
   const p = parseXmlCalls(text)
@@ -84,7 +86,7 @@ async function runXml(req: LlmRequest, h: LlmHandlers): Promise<LlmResult> {
   }
 }
 
-export function xmlStreamFilter(out: (s: string) => void) {
+function xmlStreamFilter(out: (s: string) => void) {
   const TAG = '<tool_call>'
   let buf = ''
   let seenCall = false
@@ -162,7 +164,7 @@ export function toOpenAi(system: string, msgs: Msg[], vision: boolean): any[] {
   return out
 }
 
-async function openai(req: LlmRequest, onText: (s: string) => void, onThinking: (s: string) => void, vision: boolean, native: boolean): Promise<LlmResult> {
+async function openai(req: LlmRequest, onText: (s: string) => void, onThinking: (s: string) => void, onToolStart: (id: string, name: string) => void, vision: boolean, native: boolean): Promise<LlmResult> {
   const { provider, model } = req.target
   const url = provider.baseUrl.replace(/\/+$/, '') + '/chat/completions'
   const headers: Record<string, string> = {
@@ -176,14 +178,15 @@ async function openai(req: LlmRequest, onText: (s: string) => void, onThinking: 
       body.tools = req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } }))
     return body
   }
-  let useCompletion = completionTokenProviders.has(provider.id)
+  const completionKey = `${provider.id}::${provider.baseUrl}`
+  let useCompletion = completionTokenProviders.has(completionKey)
   for (let pass = 0; ; pass++) {
     try {
-      return await runOpenai(url, headers, build(useCompletion), req.signal, onText, onThinking, req.idleMs, req.connectMs)
+      return await runOpenai(url, headers, build(useCompletion), req.signal, onText, onThinking, onToolStart, req.idleMs, req.connectMs)
     } catch (e) {
       if (pass === 0 && !useCompletion && e instanceof LlmError && e.status === 400 && /max_completion_tokens/.test(e.message)) {
         useCompletion = true
-        completionTokenProviders.add(provider.id)
+        completionTokenProviders.add(completionKey)
         continue
       }
       throw e
@@ -191,7 +194,7 @@ async function openai(req: LlmRequest, onText: (s: string) => void, onThinking: 
   }
 }
 
-async function runOpenai(url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, onText: (s: string) => void, onThinking: (s: string) => void, idleMs?: number, connectMs?: number): Promise<LlmResult> {
+async function runOpenai(url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, onText: (s: string) => void, onThinking: (s: string) => void, onToolStart: (id: string, name: string) => void, idleMs?: number, connectMs?: number): Promise<LlmResult> {
   let text = ''
   let reasoning = ''
   const calls = new Map<number, { id: string; name: string; args: string }>()
@@ -230,11 +233,17 @@ async function runOpenai(url: string, headers: Record<string, string>, body: unk
     for (const tc of d.tool_calls ?? []) {
       const idx = tc.index ?? 0
       const cur = calls.get(idx) ?? { id: '', name: '', args: '' }
+      const wasNamed = !!cur.name
       if (tc.id) cur.id = tc.id
       const fn = tc.function ?? {}
-      if (fn.name) cur.name = cur.name ? (cur.name === fn.name ? cur.name : cur.name + fn.name) : fn.name
+      if (fn.name) {
+        if (!cur.name) cur.name = fn.name
+        else if (fn.name.startsWith(cur.name)) cur.name = fn.name
+        else if (!cur.name.startsWith(fn.name)) cur.name += fn.name
+      }
       if (fn.arguments) cur.args += fn.arguments
       calls.set(idx, cur)
+      if (!wasNamed && cur.name && cur.id) onToolStart(cur.id, cur.name)
     }
     if (ch.finish_reason) {
       finish = ch.finish_reason
@@ -305,7 +314,7 @@ export function toAnthropic(msgs: Msg[], vision: boolean): any[] {
   return merged
 }
 
-async function anthropic(req: LlmRequest, onText: (s: string) => void, onThinking: (s: string) => void, vision: boolean, native: boolean): Promise<LlmResult> {
+async function anthropic(req: LlmRequest, onText: (s: string) => void, onThinking: (s: string) => void, onToolStart: (id: string, name: string) => void, vision: boolean, native: boolean): Promise<LlmResult> {
   const { provider, model } = req.target
   const base = provider.baseUrl.replace(/\/+$/, '')
   const url = /\/v1$/.test(base) ? `${base}/messages` : `${base}/v1/messages`
@@ -322,13 +331,14 @@ async function anthropic(req: LlmRequest, onText: (s: string) => void, onThinkin
   await postSse(url, headers, body, req.signal, (data) => {
     let j: any
     try { j = JSON.parse(data) } catch { return }
-    reduceAnthropic(st, j, onText, onThinking)
+    reduceAnthropic(st, j, onText, onThinking, onToolStart)
   }, req.idleMs, req.connectMs)
   if (!st.done) throw new LlmError('انقطع البث قبل اكتمال الرد', undefined, true)
   const content = anthropicBlocks(st)
   const hasCalls = content.some((b) => b.type === 'tool_use')
   const brokenArgs = content.some((b) => b.type === 'tool_use' && b.input?.__parse_error)
-  const truncated = st.stopReason === 'max_tokens' || brokenArgs
+  const textLen = content.reduce((n, b) => n + (b.type === 'text' ? (b as { text: string }).text.length : 0), 0)
+  const truncated = truncationVerdict({ finish: st.stopReason ?? '', usageOutput: st.usage.output ?? 0, estimatedChars: textLen, maxTokens: req.maxTokens, toolArgs: brokenArgs })
   return { content, stop: truncated ? 'max_tokens' : hasCalls ? 'tool_use' : 'end', truncated, usage: st.usage }
 }
 

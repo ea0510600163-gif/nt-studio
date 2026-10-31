@@ -28,7 +28,7 @@ export function db(){ throw new Error('db stub') }
 export function flushOnQuit(){}
 `,
   providers: `
-export function getSettings(){ return { workspaceRoot: process.env.NT_TEST_ROOT || process.cwd(), approvalMode: false, maxOutputTokens: 64000, commandTimeoutSec: 600 } }
+export function getSettings(){ return { workspaceRoot: process.env.NT_TEST_ROOT || process.cwd(), maxOutputTokens: 64000, commandTimeoutSec: 600 } }
 export function getProviders(){ return [] }
 `
 }
@@ -76,7 +76,6 @@ function workspace() {
     commandTimeoutSec: 900,
     maxOutputTokens: 64000,
     compactAtPercent: 85,
-    approvalMode: false,
     defaultModel: null,
     fallbackModel: null
   }

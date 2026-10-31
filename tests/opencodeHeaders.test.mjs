@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { opencodeHeaders, opencodeSessionKey } from '../src/main/providers/opencode/headers.ts'
+import { opencodeHeaders } from '../src/main/providers/opencode/headers.ts'
+import { opencodeSessionKey } from '../src/main/providers/opencode/sessionKey.ts'
 import { OPENCODE_USER_AGENT } from '../src/shared/catalogs.ts'
 
 /**

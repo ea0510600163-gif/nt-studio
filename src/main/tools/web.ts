@@ -1,6 +1,6 @@
-import { clip } from '../util'
+import { clip } from '../util/index'
 import { isAppPort } from '../ports'
-import { preview } from '../preview'
+import { preview } from '../preview/index'
 import { normalizeWebTarget } from '../util/webUrl'
 import { Tool, fail, ok, schema } from './types'
 
@@ -10,7 +10,7 @@ const ENT: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&
 const decode = (s: string) => s.replace(/&(?:amp|lt|gt|quot|nbsp|#39|#x27);/g, (m) => ENT[m] ?? m).replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n))
 const strip = (s: string) => decode(s.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim()
 
-export function htmlToText(html: string): string {
+function htmlToText(html: string): string {
   return decode(
     html
       .replace(/<(script|style|noscript|svg|nav|footer|iframe)[\s\S]*?<\/\1>/gi, '')
@@ -97,7 +97,7 @@ export const webTools: Tool[] = [
   },
   {
     name: 'web_open',
-    description: 'Open any website or search words in the live preview browser (general web: Google, X, YouTube…). For local projects use preview_open (port/path) instead. Accepts a full URL, a bare domain (example.com), or plain search words in any language.',
+    description: 'Open any website or search words in the live preview browser (general web: Google, X, YouTube…). Local projects are served by preview_open (port/path). Accepts a full URL, a bare domain (example.com), or plain search words in any language.',
     schema: schema({ target: { type: 'string', description: 'URL, bare domain, or search words (Arabic supported)' } }, ['target']),
     async run(i, ctx) {
       let target: string
@@ -113,6 +113,8 @@ export const webTools: Tool[] = [
       } catch {
         return fail(`تعذّر فهم الوجهة "${i.target}". أعطِ رابط http(s) كاملاً أو عبارة بحث واضحة.`)
       }
+      const conflict = preview.claim(ctx.sessionId)
+      if (conflict) return fail(conflict)
       const r = await preview.load(target, 25000, ctx.signal)
       if (!r.ok) return fail(`فشل فتح ${target} (${r.message}). تحقق من الإملاء والاتصال، أو جرّب web_open بكلمات بحث بدل الرابط، ثم أعد المحاولة.`)
       const logs = preview.getLogs()
@@ -125,6 +127,8 @@ export const webTools: Tool[] = [
     description: 'Go back or forward in the preview browser history (like browser back/forward buttons).',
     schema: schema({ dir: { type: 'string', enum: ['back', 'forward'], description: 'Navigation direction' } }, ['dir']),
     async run(i, ctx) {
+      const conflict = preview.conflictFor(ctx.sessionId)
+      if (conflict) return fail(conflict)
       const wc = preview.wc
       if (!wc || wc.isDestroyed() || !preview.isOpen()) return fail('المعاينة غير مفتوحة. افتح صفحة عبر web_open أولاً.')
       const h = wc.navigationHistory

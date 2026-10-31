@@ -1,8 +1,8 @@
-import { LlmError, type Block, type LlmUsage } from './types.ts'
-import { parseArgs } from './transport.ts'
-import { uid } from '../util.ts'
+import { LlmError, type Block, type LlmUsage } from './types'
+import { parseArgs } from './transport'
+import { uid } from '../util/index'
 
-export interface AnthropicState {
+interface AnthropicState {
   blocks: Map<number, { kind: 'text' | 'tool' | 'thinking'; text: string; id: string; name: string; json: string; signature?: string }>
   stopReason: string
   done: boolean
@@ -13,7 +13,7 @@ export function newAnthropicState(): AnthropicState {
   return { blocks: new Map(), stopReason: '', done: false, usage: { input: 0, output: 0 } }
 }
 
-export function reduceAnthropic(st: AnthropicState, j: any, onText: (s: string) => void, onThinking?: (s: string) => void): void {
+export function reduceAnthropic(st: AnthropicState, j: any, onText: (s: string) => void, onThinking?: (s: string) => void, onToolStart?: (id: string, name: string) => void): void {
   switch (j.type) {
     case 'message_start': {
       const u = j.message?.usage ?? {}
@@ -22,7 +22,10 @@ export function reduceAnthropic(st: AnthropicState, j: any, onText: (s: string) 
     }
     case 'content_block_start': {
       const cb = j.content_block
-      if (cb?.type === 'tool_use') st.blocks.set(j.index, { kind: 'tool', text: '', id: cb.id, name: cb.name, json: '' })
+      if (cb?.type === 'tool_use') {
+        st.blocks.set(j.index, { kind: 'tool', text: '', id: cb.id, name: cb.name, json: '' })
+        if (cb.id && cb.name) onToolStart?.(cb.id, cb.name)
+      }
       else if (cb?.type === 'thinking') {
         st.blocks.set(j.index, { kind: 'thinking', text: cb.thinking ?? '', id: '', name: '', json: '' })
         if (cb.thinking) onThinking?.(cb.thinking)

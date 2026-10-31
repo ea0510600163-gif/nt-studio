@@ -15,7 +15,7 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'electron')
       return {
-        url: 'data:text/javascript,export const BrowserWindow={};export const WebContentsView={};export const shell={};export const session={};export const app={};export default {};',
+        url: 'data:text/javascript,export const BrowserWindow={};export const WebContentsView={};export const shell={};export const session={};export const app={};export const safeStorage={};export const clipboard={};export const ipcMain={};export const dialog={};export const nativeImage={};export default {};',
         format: 'module',
         shortCircuit: true
       }

@@ -109,23 +109,20 @@ test('أسماء الأدوات المختلفة لا تتطابق', () => {
 /* ───────────────────────────── LoopGuard.check ───────────────────────────── */
 
 test('الحارس بلا استدعاءات لا ينبّه', () => {
-  assert.deepEqual(new LoopGuard().check([]), { warning: null, fatal: false })
+  assert.deepEqual(new LoopGuard().check([]), { warning: null })
 })
 
-test('شكل الرد: warning نص يبدأ بتمهيد النظام وfatal قيمة منطقية', () => {
+test('شكل الرد: warning نص يبدأ بتمهيد النظام', () => {
   const g = new LoopGuard()
   const v = g.check([call('x', { a: 1 }), call('x', { a: 1 }), call('x', { a: 1 }), call('x', { a: 1 }), call('x', { a: 1 })])
-  assert.equal(typeof v.fatal, 'boolean')
-  assert.equal(v.fatal, false)
   assert.match(String(v.warning), /^تنبيه من النظام: /)
-  assert.match(String(v.warning), /كرّرتَ الاستدعاء نفسه/)
+  assert.match(String(v.warning), /كرّرت الاستدعاء نفسه/)
 })
 
 test('خمسة استدعاءات مطابقة متتالية تُنتج إنذاراً', () => {
   const g = new LoopGuard()
   const v = g.check([call('read_file', { path: 'a.ts' }), call('read_file', { path: 'a.ts' }), call('read_file', { path: 'a.ts' }), call('read_file', { path: 'a.ts' }), call('read_file', { path: 'a.ts' })])
   assert.notEqual(v.warning, null)
-  assert.equal(v.fatal, false)
 })
 
 /** الحدّ خمسة بالضبط: أربعة متتالية فقط لا تنبّه، والخامس ينبّه */
@@ -158,13 +155,11 @@ test('سقف الأداة الواحدة 18 نداءً: 17 لا تنبّه وا�
   assert.match(String(v.warning), /write_file/)
 })
 
-/** أربع عقوبات توقف الجولة، وثلاث لا توقفها — FATAL_AFTER = 4 */
-test('أربع عقوبات تجعل fatal ص true وثلاث لا تجعله', () => {
+test('كل عقوبة تُنتج تنبيهاً مستقلاً', () => {
   const g = new LoopGuard()
   for (let i = 1; i <= 4; i++) {
     const v = g.check([call(`t${i}`, { x: 1 }), call(`t${i}`, { x: 1 }), call(`t${i}`, { x: 1 }), call(`t${i}`, { x: 1 }), call(`t${i}`, { x: 1 })])
     assert.notEqual(v.warning, null, `العقوبة ${i} يجب أن تنبّه`)
-    assert.equal(v.fatal, i >= 4, `العقوبة ${i}`)
   }
 })
 

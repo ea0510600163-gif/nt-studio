@@ -1,9 +1,8 @@
 import { existsSync, statSync, readFileSync, readdirSync } from 'fs'
-import { basename, extname, resolve } from 'path'
+import { basename, dirname, extname } from 'path'
+import { resolvePath } from '../util/index'
 import { IMAGE_EXT, imageDimensions } from './imageMeta'
 import { Tool, fail, ok, schema } from './types'
-
-export { imageDimensions }
 
 export const verifyTools: Tool[] = [
   {
@@ -23,11 +22,11 @@ export const verifyTools: Tool[] = [
     async run(i, ctx) {
       const raw = String(i.path ?? '').trim()
       if (!raw) return fail('حدّد path: مسار الملف المراد التحقق منه.')
-      const abs = resolve(ctx.cwd(), raw)
+      const abs = resolvePath(ctx.cwd(), raw)
       if (!existsSync(abs)) {
         let siblings = ''
         try {
-          const parent = resolve(abs, '..')
+          const parent = dirname(abs)
           siblings = readdirSync(parent)
             .slice(0, 12)
             .join(', ')
@@ -61,6 +60,8 @@ export const verifyTools: Tool[] = [
               )
             }
             lines.push('✅ الأبعاد مطابقة للمطلوب.')
+          } else {
+            lines.push('تعذّرت قراءة أبعاد الصورة من الترويسة (قد تكون مقطوعة أو بصيغة فرعية غير مدعومة).')
           }
         } catch (e) {
           lines.push(`تعذّرت قراءة ترويسة الصورة: ${(e as Error).message}`)

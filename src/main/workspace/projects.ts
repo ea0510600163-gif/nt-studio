@@ -1,18 +1,25 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, appendFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, appendFileSync } from 'fs'
 import { readdir, readFile, stat } from 'fs/promises'
 import { basename, join, relative } from 'path'
 import type { ProjectInfo } from '@shared/types'
 import { db } from '../store/db'
 import { getSettings } from '../store/providers'
-import { commitMessageArgs, exec, safeCommitMessage, slugify, uid } from '../util'
+import { redact } from '../logger'
+import { commitMessageArgs, exec, safeCommitMessage, slugify, uid, type ExecResult } from '../util/index'
 
-export const GIT_ID = ['-c', 'user.name=NT Studio', '-c', 'user.email=agent@nt.local']
+export interface GitOutcome { code: number; text: string }
 
-export const AGENT_CACHE_TTL_MS = 3000
+const gitFailure = (prefix: string, r: ExecResult): GitOutcome => ({
+  code: r.code,
+  text: `${prefix}: ${redact((r.stderr || r.stdout).trim()).slice(0, 300)}`
+})
+
+const GIT_ID = ['-c', 'user.name=NT Studio', '-c', 'user.email=agent@nt.local']
+
+const AGENT_CACHE_TTL_MS = 3000
 
 interface AgentFileEntry { text: string; mtimeMs: number; at: number }
 const agentFileCache = new Map<string, AgentFileEntry>()
-export const agentCacheStats = { fileReads: 0, fileHits: 0, repoBuilds: 0, repoHits: 0, listQueries: 0, listHits: 0 }
 
 export function ensureRoot(): string {
   const root = getSettings().workspaceRoot
@@ -25,15 +32,11 @@ export const listProjects = (): ProjectInfo[] =>
 
 let projectListCache: { list: ProjectInfo[]; at: number } | null = null
 
-export const invalidateProjectList = () => { projectListCache = null }
+const invalidateProjectList = () => { projectListCache = null }
 
 export function cachedProjectList(): ProjectInfo[] {
   const now = Date.now()
-  if (projectListCache && now - projectListCache.at < AGENT_CACHE_TTL_MS) {
-    agentCacheStats.listHits++
-    return projectListCache.list
-  }
-  agentCacheStats.listQueries++
+  if (projectListCache && now - projectListCache.at < AGENT_CACHE_TTL_MS) return projectListCache.list
   const list = listProjects()
   projectListCache = { list, at: now }
   return list
@@ -67,7 +70,7 @@ export function importProject(dir: string): ProjectInfo {
   return project
 }
 
-export async function hasGit(): Promise<boolean> {
+async function hasGit(): Promise<boolean> {
   return (await exec('git', ['--version'], { shell: process.platform === 'win32' })).code === 0
 }
 
@@ -105,56 +108,77 @@ export async function createProject(input: { name: string; slug?: string; descri
   return { project, git }
 }
 
-export async function checkpoint(dir: string, message: string): Promise<string> {
-  if (!(await hasGit())) return 'Git غير مثبّت؛ لم تُنشأ نقطة استرجاع (ثبّته بـ winget install Git.Git)'
+export async function checkpoint(dir: string, message: string): Promise<GitOutcome> {
+  if (!(await hasGit())) return { code: 1, text: 'Git غير مثبّت؛ لم تُنشأ نقطة استرجاع (ثبّته بـ winget install Git.Git)' }
   const sh = process.platform === 'win32'
-  if (!existsSync(join(dir, '.git'))) await exec('git', ['init', '-q'], { cwd: dir, shell: sh })
-  await exec('git', ['add', '-A'], { cwd: dir, shell: sh })
+  if (!existsSync(join(dir, '.git'))) {
+    const init = await exec('git', ['init', '-q'], { cwd: dir, shell: sh })
+    if (init.code !== 0) return gitFailure('تعذّر تهيئة Git', init)
+  }
+  if (!existsSync(join(dir, '.gitignore'))) {
+    try {
+      writeFileSync(join(dir, '.gitignore'), 'node_modules\ndist\nbuild\n.next\n__pycache__\n.venv\n.env\n.agent/log.jsonl\n')
+    } catch {}
+  }
+  const add = await exec('git', ['add', '-A'], { cwd: dir, shell: sh })
+  if (add.code !== 0) return gitFailure('تعذّر إضافة الملفات', add)
   const st = await exec('git', ['status', '--porcelain'], { cwd: dir, shell: sh })
-  if (!st.stdout.trim()) return 'لا تغييرات جديدة منذ آخر نقطة.'
+  if (st.code !== 0) return gitFailure('تعذّر قراءة الحالة', st)
+  if (!st.stdout.trim()) return { code: 0, text: 'لا تغييرات جديدة منذ آخر نقطة.' }
   const msg = commitMessageArgs(message)
   const r = await exec('git', [...GIT_ID, 'commit', '-q', ...msg.args], { cwd: dir, shell: sh })
   msg.cleanup?.()
-  return r.code === 0 ? `✓ نقطة استرجاع: ${message}` : `تعذّر إنشاء نقطة: ${r.stderr.slice(0, 200)}`
+  return r.code === 0 ? { code: 0, text: `✓ نقطة استرجاع: ${message}` } : gitFailure('تعذّر إنشاء نقطة', r)
 }
 
-export async function createWorktree(projectDir: string, branch: string): Promise<string> {
+export async function createWorktree(projectDir: string, branch: string): Promise<GitOutcome> {
   const sh = process.platform === 'win32'
-  if (!existsSync(join(projectDir, '.git'))) return 'المشروع ليس مستودع git — لا يمكن إنشاء worktree.'
+  if (!existsSync(join(projectDir, '.git'))) return { code: 1, text: 'المشروع ليس مستودع git — لا يمكن إنشاء worktree.' }
   const slug = slugify(branch).slice(0, 30)
   const wtDir = join(projectDir, '..', `${slug}-wt`)
-  if (existsSync(wtDir)) return `المجلد موجود بالفعل: ${wtDir}`
+  if (existsSync(wtDir)) return { code: 1, text: `المجلد موجود بالفعل: ${wtDir}` }
   const r = await exec('git', ['worktree', 'add', '-b', slug, wtDir, 'HEAD'], { cwd: projectDir, shell: sh })
-  if (r.code !== 0) return `فشل إنشاء worktree: ${(r.stderr || r.stdout).slice(0, 300)}`
-  return `✓ worktree: ${wtDir} (branch: ${slug})`
+  if (r.code !== 0) return gitFailure('فشل إنشاء worktree', r)
+  return { code: 0, text: `✓ worktree: ${wtDir} (branch: ${slug})` }
 }
 
-export async function listWorktrees(projectDir: string): Promise<string> {
+export async function listWorktrees(projectDir: string): Promise<GitOutcome> {
   const sh = process.platform === 'win32'
   const r = await exec('git', ['worktree', 'list', '--porcelain'], { cwd: projectDir, shell: sh })
-  if (r.code !== 0) return 'لا worktrees أو ليس مستودع git.'
-  return r.stdout.trim() || 'لا worktrees.'
+  if (r.code !== 0) return gitFailure('لا worktrees أو ليس مستودع git', r)
+  return { code: 0, text: r.stdout.trim() || 'لا worktrees.' }
 }
 
-export async function removeWorktree(projectDir: string, wtDir: string): Promise<string> {
+export async function removeWorktree(projectDir: string, wtDir: string): Promise<GitOutcome> {
   const sh = process.platform === 'win32'
   const r = await exec('git', ['worktree', 'remove', wtDir, '--force'], { cwd: projectDir, shell: sh })
-  return r.code === 0 ? `✓ أُزيل worktree: ${wtDir}` : `فشل: ${(r.stderr || r.stdout).slice(0, 300)}`
+  return r.code === 0 ? { code: 0, text: `✓ أُزيل worktree: ${wtDir}` } : gitFailure('فشل', r)
 }
 
-export async function undoLast(dir: string): Promise<string> {
+export async function undoLast(dir: string): Promise<GitOutcome> {
   const sh = process.platform === 'win32'
-  if (!existsSync(join(dir, '.git'))) return 'لا يوجد Git في هذا المشروع.'
+  if (!existsSync(join(dir, '.git'))) return { code: 1, text: 'لا يوجد Git في هذا المشروع.' }
   const st = await exec('git', ['status', '--porcelain'], { cwd: dir, shell: sh })
+  if (st.code !== 0) return gitFailure('تعذّر قراءة الحالة', st)
   if (st.stdout.trim()) {
-    await exec('git', ['reset', '--hard', 'HEAD'], { cwd: dir, shell: sh })
-    await exec('git', ['clean', '-fd', '-e', '.agent'], { cwd: dir, shell: sh })
-    return 'أُعيد المشروع إلى آخر نقطة استرجاع.'
+    const backup = `nt-backup-${Date.now().toString(36)}`
+    const bb = await exec('git', ['branch', backup], { cwd: dir, shell: sh })
+    if (bb.code !== 0) return gitFailure('تعذّر إنشاء نسخة أمان قبل التراجع', bb)
+    const reset = await exec('git', ['reset', '--hard', 'HEAD'], { cwd: dir, shell: sh })
+    if (reset.code !== 0) return gitFailure('تعذّر الرجوع إلى نقطة الاسترجاع', reset)
+    const clean = await exec('git', ['clean', '-fd', '-e', '.agent'], { cwd: dir, shell: sh })
+    if (clean.code !== 0) return gitFailure('تعذّر تنظيف الملفات غير المتتبعة', clean)
+    return { code: 0, text: `أُعيد المشروع إلى آخر نقطة استرجاع. (نسخة أمان: ${backup})` }
   }
   const cnt = await exec('git', ['rev-list', '--count', 'HEAD'], { cwd: dir, shell: sh })
-  if (parseInt(cnt.stdout) <= 1) return 'لا توجد نقطة أقدم للرجوع إليها.'
-  await exec('git', ['reset', '--hard', 'HEAD~1'], { cwd: dir, shell: sh })
-  return 'رُجع إلى النقطة السابقة.'
+  if (cnt.code !== 0) return gitFailure('تعذّر عدّ النقاط', cnt)
+  if (parseInt(cnt.stdout) <= 1) return { code: 1, text: 'لا توجد نقطة أقدم للرجوع إليها.' }
+  const backup = `nt-backup-${Date.now().toString(36)}`
+  const bb = await exec('git', ['branch', backup], { cwd: dir, shell: sh })
+  if (bb.code !== 0) return gitFailure('تعذّر إنشاء نسخة أمان قبل التراجع', bb)
+  const back = await exec('git', ['reset', '--hard', 'HEAD~1'], { cwd: dir, shell: sh })
+  if (back.code !== 0) return gitFailure('تعذّر الرجوع إلى النقطة السابقة', back)
+  return { code: 0, text: `رُجع إلى النقطة السابقة. (نسخة أمان: ${backup})` }
 }
 
 export function readAgentFile(dir: string, name: string, max = 6000): string {
@@ -163,16 +187,12 @@ export function readAgentFile(dir: string, name: string, max = 6000): string {
   const now = Date.now()
   if (hit && now - hit.at < AGENT_CACHE_TTL_MS) {
     try {
-      if (statSync(join(dir, '.agent', name)).mtimeMs === hit.mtimeMs) {
-        agentCacheStats.fileHits++
-        return hit.text
-      }
+      if (statSync(join(dir, '.agent', name)).mtimeMs === hit.mtimeMs) return hit.text
     } catch {}
   }
   try {
     const f = join(dir, '.agent', name)
     const mtimeMs = statSync(f).mtimeMs
-    agentCacheStats.fileReads++
     const t = readFileSync(f, 'utf8')
     const text = t.length > max ? t.slice(0, max) + '\n[... مقتطع ...]' : t
     agentFileCache.set(key, { text, mtimeMs, at: now })
@@ -182,20 +202,9 @@ export function readAgentFile(dir: string, name: string, max = 6000): string {
   }
 }
 
-export const clearAgentFileCache = () => { agentFileCache.clear() }
-
-export const resetAgentCacheStats = () => {
-  agentCacheStats.fileReads = 0
-  agentCacheStats.fileHits = 0
-  agentCacheStats.repoBuilds = 0
-  agentCacheStats.repoHits = 0
-  agentCacheStats.listQueries = 0
-  agentCacheStats.listHits = 0
-}
-
-export function logToolCall(dir: string, entry: Record<string, unknown>) {
+function logToolCall(dir: string, entry: Record<string, unknown>) {
   try {
-    appendFileSync(join(dir, '.agent', 'log.jsonl'), JSON.stringify({ ts: new Date().toISOString(), ...entry }) + '\n')
+    appendFileSync(join(dir, '.agent', 'log.jsonl'), redact(JSON.stringify({ ts: new Date().toISOString(), ...entry })) + '\n')
   } catch {}
 }
 
@@ -211,31 +220,18 @@ export function logToolCallTrimmed(dir: string, entry: Record<string, unknown>) 
   } catch {}
 }
 
-export function writeTodoFile(dir: string, items: { text: string; status: string }[]) {
+export function writeTodoFile(dir: string, items: { text: string; status: string }[]): boolean {
   const mark = (s: string) => (s === 'done' ? '[x]' : s === 'doing' ? '[~]' : s === 'blocked' ? '[!]' : '[ ]')
   try {
     writeFileSync(join(dir, '.agent', 'TODO.md'), '# المهام\n\n' + items.map((i) => `- ${mark(i.status)} ${i.text}`).join('\n') + '\n')
-  } catch {}
+    for (const k of [...agentFileCache.keys()]) if (k.startsWith(`${dir}|TODO.md|`)) agentFileCache.delete(k)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', 'out', '__pycache__', '.venv', 'venv', '.cache', 'coverage', '.turbo', '.agent', 'target', '.idea', '.vscode'])
-
-export function* walk(dir: string, max = 5000): Generator<string> {
-  let n = 0
-  const queue = [dir]
-  while (queue.length) {
-    const d = queue.shift()!
-    let ents: import('fs').Dirent[]
-    try { ents = readdirSync(d, { withFileTypes: true }) } catch { continue }
-    ents.sort((a, b) => a.name.localeCompare(b.name))
-    for (const e of ents) {
-      if (e.isDirectory()) {
-        if (!SKIP_DIRS.has(e.name)) queue.push(join(d, e.name))
-      } else if (++n <= max) yield join(d, e.name)
-      else return
-    }
-  }
-}
 
 export async function* walkAsync(dir: string, max = 5000): AsyncGenerator<string> {
   let n = 0
@@ -261,63 +257,15 @@ let repoDirty = true
 
 export const invalidateRepoMap = () => { repoDirty = true; agentFileCache.clear(); projectListCache = null }
 
-export function repoMap(dir: string, budget = 5000): string {
-  if (!existsSync(dir)) return ''
-  const now = Date.now()
-  if (!repoDirty && repoCache && repoCache.dir === dir && repoCache.budget === budget && now - repoCache.at < AGENT_CACHE_TTL_MS) {
-    try {
-      if (statSync(dir).mtimeMs === repoCache.rootMtimeMs) {
-        agentCacheStats.repoHits++
-        return repoCache.map
-      }
-    } catch {}
-  }
-  const map = buildRepoMap(dir, budget)
-  agentCacheStats.repoBuilds++
-  let rootMtimeMs = 0
-  try { rootMtimeMs = statSync(dir).mtimeMs } catch {}
-  repoCache = { dir, budget, map, at: now, rootMtimeMs }
-  repoDirty = false
-  return map
-}
-
-function buildRepoMap(dir: string, budget: number): string {
-  const lines: string[] = []
-  let used = 0
-  for (const f of walk(dir, 400)) {
-    const rel = relative(dir, f).replace(/\\/g, '/')
-    let line = rel
-    try {
-      const st = statSync(f)
-      if (CODE_EXT.test(f) && st.size < 200_000 && !/\.(css|html)$/i.test(f)) {
-        const src = readFileSync(f, 'utf8')
-        const re = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|class|interface|type|enum|def)\s+([A-Za-z_$][\w$]*)|^export\s+(?:const|let)\s+([A-Za-z_$][\w$]*)/gm
-        const syms: string[] = []
-        let m: RegExpExecArray | null
-        while ((m = re.exec(src)) && syms.length < 12) syms.push(m[1] || m[2])
-        if (syms.length) line += `  ‹${syms.join(', ')}›`
-      }
-    } catch {}
-    if (used + line.length > budget) { lines.push('… (باقي الملفات مقتطع، استخدم glob/list_dir)'); break }
-    lines.push(line)
-    used += line.length + 1
-  }
-  return lines.join('\n')
-}
-
 export async function repoMapAsync(dir: string, budget = 5000): Promise<string> {
   if (!existsSync(dir)) return ''
   const now = Date.now()
   if (!repoDirty && repoCache && repoCache.dir === dir && repoCache.budget === budget && now - repoCache.at < AGENT_CACHE_TTL_MS) {
     try {
-      if (statSync(dir).mtimeMs === repoCache.rootMtimeMs) {
-        agentCacheStats.repoHits++
-        return repoCache.map
-      }
+      if (statSync(dir).mtimeMs === repoCache.rootMtimeMs) return repoCache.map
     } catch {}
   }
   const map = await buildRepoMapAsync(dir, budget)
-  agentCacheStats.repoBuilds++
   let rootMtimeMs = 0
   try { rootMtimeMs = statSync(dir).mtimeMs } catch {}
   repoCache = { dir, budget, map, at: now, rootMtimeMs }

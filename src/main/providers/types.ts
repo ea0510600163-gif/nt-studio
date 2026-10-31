@@ -12,10 +12,13 @@ export type Block =
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean; images?: ImageData[] }
   | { type: 'image'; mediaType: string; data: string }
 
+export type MsgOrigin = 'human' | 'tool' | 'system' | 'compaction'
+
 export interface Msg {
   role: 'user' | 'assistant'
   content: Block[]
   at?: number
+  origin?: MsgOrigin
 }
 
 export interface ToolSchema {
@@ -53,9 +56,10 @@ export interface LlmResult {
 export interface LlmHandlers {
   onText(delta: string): void
   onThinking(delta: string): void
+  onToolStart?(id: string, name: string): void
 }
 
-export type LlmErrorKind = 'context' | 'auth' | 'other'
+type LlmErrorKind = 'context' | 'auth' | 'other'
 
 export class LlmError extends Error {
   status?: number

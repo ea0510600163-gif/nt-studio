@@ -22,24 +22,23 @@ export function callSignature(name: string, input: unknown): string {
   }
 }
 
-export interface LoopVerdict {
+interface LoopVerdict {
   warning: string | null
-  fatal: boolean
 }
 
-export interface ToolOutcome {
+interface ToolOutcome {
   isError?: boolean
   content?: unknown
 }
 
-export type OutcomesInput =
+type OutcomesInput =
   | Map<string, ToolOutcome>
   | Record<string, ToolOutcome>
   | Extract<Block, { type: 'tool_result' }>[]
 
-export const READ_TOOL_LIMIT = 24
-export const WRITE_TOOL_LIMIT = 18
-export const WRITE_TOOLS: ReadonlySet<string> = new Set([
+const READ_TOOL_LIMIT = 24
+const WRITE_TOOL_LIMIT = 18
+const WRITE_TOOLS: ReadonlySet<string> = new Set([
   'write_file',
   'edit_file',
   'delete_path',
@@ -57,10 +56,10 @@ const PROBE_TOOLS: ReadonlySet<string> = new Set([
 ])
 
 const BROWSER_STUCK_REPEATS = 4
-export const STREAK_LIMIT = 5
-export const ALTERNATION_CYCLES = 3
-export const OUTCOME_REPEAT = 5
-export const ERROR_PREFIX_LEN = 80
+const STREAK_LIMIT = 5
+const ALTERNATION_CYCLES = 3
+const OUTCOME_REPEAT = 5
+const ERROR_PREFIX_LEN = 80
 const ERR_KEY_SEP = ' | '
 
 export function normalizeTarget(input: unknown): string | null {
@@ -87,7 +86,7 @@ export function normalizeTarget(input: unknown): string | null {
   return null
 }
 
-export function errorPrefix(content: unknown): string | null {
+function errorPrefix(content: unknown): string | null {
   if (typeof content !== 'string') return null
   const t = content.trim().replace(/\s+/g, ' ')
   if (!t) return null
@@ -112,7 +111,7 @@ interface HistEntry {
   page: string | null
 }
 
-export function readPageKey(name: string, input: unknown): string | null {
+function readPageKey(name: string, input: unknown): string | null {
   if (name !== 'read_file' || !input || typeof input !== 'object' || Array.isArray(input)) return null
   const o = input as Record<string, unknown>
   const s = Math.max(1, Number(o.start_line) || 1)
@@ -161,9 +160,7 @@ export class LoopGuard {
   private errKeys: (string | null)[] = []
   private nameCounts = new Map<string, number>()
   private errCounts = new Map<string, number>()
-  private strikes = 0
   private window = 60
-  static readonly FATAL_AFTER = 4
 
   check(calls: Extract<Block, { type: 'tool_use' }>[], outcomes?: OutcomesInput): LoopVerdict {
     const outcomeById = toOutcomeMap(outcomes)
@@ -209,9 +206,9 @@ export class LoopGuard {
     if (streak >= STREAK_LIMIT) {
       this.reset()
       return this.penalize(
-        `كرّرتَ الاستدعاء نفسه (${last.slice(0, 90)}) ${streak} مرات وحصلتَ على النتيجة نفسها. ` +
-          `توقّف فوراً عن تكراره. افحص الحالة الفعلية أولاً: read_file/list_dir لمصدر الحقيقة، browser_snapshot إن كان الأمر واجهة، system_info للبيئة. ` +
-          `ثم غيّر النهج كلياً: قسّم المهمة، استخدم grep للبحث بدل القراءة المتكررة، أو أعد صياغة الطلب.`
+        `كرّرت الاستدعاء نفسه (${last.slice(0, 90)}) ${streak} مرات والنتيجة نفسها. ` +
+          `مصادر الحالة الفعلية المتاحة: read_file/list_dir للملفات، browser_snapshot للواجهة، system_info للبيئة. ` +
+          `البدائل المتاحة: تقسيم المهمة، أو grep بدل القراءة المتكررة، أو صياغة طلب مختلف.`
       )
     }
 
@@ -221,14 +218,14 @@ export class LoopGuard {
       if (alt.target.startsWith('browser:')) {
         return this.penalize(
           `تناوب ${alt.a}↔${alt.b} على العنصر نفسه (${alt.target}) ${alt.cycles} دورات دون تقدّم. ` +
-            `توقّف فوراً: خذ browser_snapshot جديدة وتحقق أن الأرقام ما زالت تشير للعناصر المقصودة (الأرقام القديمة قد تُعيد الترقيم لعناصر مختلفة)، ` +
-            `ثم غيّر الاستراتيجية: محدد CSS مختلف، أو مطابقة نصية، أو نهج آخر — ولا تعِد الدورة نفسها.`
+            `browser_snapshot جديدة تكشف ما إذا كانت الأرقام ما زالت تشير للعناصر المقصودة (الأرقام القديمة قد تُعيد الترقيم لعناصر مختلفة). ` +
+            `البدائل المتاحة: محدد CSS مختلف، أو مطابقة نصية، أو نهج آخر.`
         )
       }
       return this.penalize(
         `تناوب ${alt.a}↔${alt.b} على الملف نفسه (${alt.target}) ${alt.cycles} دورات دون تقدّم. ` +
-          `توقّف عن حلقة القراءة-التعديل: اقرأ المقطع المطلوب مرة واحدة بتمعّن، ثم نفّذ تغييراً واحداً مدروساً، ` +
-          `واستخدم grep للتحقق قبل التعديل بدل التناوب الأعمى.`
+          `قراءة المقطع المطلوب مرة واحدة ثم تغيير واحد مدروس أكثر أثراً من تناوب القراءة-التعديل. ` +
+          `grep يعطي تحققاً مباشراً قبل التعديل.`
       )
     }
 
@@ -248,8 +245,8 @@ export class LoopGuard {
         this.reset()
         return this.penalize(
           `كرّرت ${tailEntry.name} على ${tailEntry.target} ${reps} مرات تتخللها لقطات فقط دون تقدّم. ` +
-            `توقّف فوراً: خذ browser_snapshot جديدة وتحقق أن الرقم ما زال يشير للعنصر المقصود، ` +
-            `ثم غيّر الاستراتيجية (محدد مختلف أو نهج آخر) — ولا تعِد الفعل نفسه.`
+            `browser_snapshot جديدة توضّح ما إذا كان الرقم ما زال يشير للعنصر المقصود. ` +
+            `البدائل المتاحة: محدد مختلف أو نهج آخر.`
         )
       }
     }
@@ -263,8 +260,7 @@ export class LoopGuard {
         this.reset()
         return this.penalize(
           `الأداة ${name} فشلت ${n} مرات بالخطأ نفسه (${prefix}…). ` +
-            `اقرأ نص الخطأ كاملاً أولاً ثم غيّر الاستراتيجية جذرياً بدل إعادة المحاولة نفسها: ` +
-            `تحقق من المسار والمعطيات، أو جرّب نهجاً مختلفاً تماماً، أو قسّم المهمة.`
+            `النص الكامل للخطأ يوضّح السبب. البدائل المتاحة: التحقق من المسار والمعطيات، أو نهج مختلف، أو تقسيم المهمة.`
         )
       }
     }
@@ -272,9 +268,9 @@ export class LoopGuard {
     for (const [name, n] of this.nameCounts)
       if (n >= (WRITE_TOOLS.has(name) ? WRITE_TOOL_LIMIT : READ_TOOL_LIMIT)) {
         this.reset()
-        return this.penalize(`استدعيتَ ${name} ${n} مرة دون نتيجة جديدة — أنت في حلقة ولا تتقدّم.`)
+        return this.penalize(`استُدعيت ${name} ${n} مرة دون نتيجة جديدة.`)
       }
-    return { warning: null, fatal: false }
+    return { warning: null }
   }
 
   private reset(): void {
@@ -286,7 +282,6 @@ export class LoopGuard {
   }
 
   private penalize(msg: string): LoopVerdict {
-    this.strikes++
-    return { warning: `تنبيه من النظام: ${msg}`, fatal: this.strikes >= LoopGuard.FATAL_AFTER }
+    return { warning: `تنبيه من النظام: ${msg}` }
   }
 }

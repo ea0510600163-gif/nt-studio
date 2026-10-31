@@ -1,8 +1,10 @@
 import { ChevronDown, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useStore } from '@/lib/store'
+import { useLang } from '@/lib/i18n'
 
 export default function ModelPicker() {
+  const { lang } = useLang()
   const providers = useStore((s) => s.providers)
   const settings = useStore((s) => s.settings)
   const setSettings = useStore((s) => s.setSettings)
@@ -94,12 +96,12 @@ export default function ModelPicker() {
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-activedescendant={activeId}
-        aria-label={cur ? `النموذج: ${cur.modelId}` : 'اختر نموذجاً'}
-        title={cur ? `النموذج الحالي: ${cur.modelId}` : 'اختر نموذجاً'}
+        aria-label={cur ? (lang === 'ar' ? `النموذج: ${cur.modelId}` : `Model: ${cur.modelId}`) : lang === 'ar' ? 'اختر نموذجاً' : 'Choose a model'}
+        title={cur ? (lang === 'ar' ? `النموذج الحالي: ${cur.modelId}` : `Current model: ${cur.modelId}`) : lang === 'ar' ? 'اختر نموذجاً' : 'Choose a model'}
         onKeyDown={onKey}
       >
         <Sparkles size={12} className="shrink-0 text-brass-hi" />
-        <span className="mono max-w-[150px] truncate t-xs">{cur ? cur.modelId : 'اختر نموذجاً'}</span>
+        <span className="mono max-w-[150px] truncate t-xs">{cur ? cur.modelId : lang === 'ar' ? 'اختر نموذجاً' : 'Choose a model'}</span>
         <ChevronDown size={12} className={`shrink-0 text-faint transition ${open ? 'rotate-180' : ''}`} />
       </button>
 
@@ -112,16 +114,16 @@ export default function ModelPicker() {
                 value={q}
                 onChange={(e) => { setQ(e.target.value); setAct(0) }}
                 onKeyDown={onKey}
-                placeholder="تصفية النماذج…"
-                aria-label="تصفية النماذج"
+                placeholder={lang === 'ar' ? 'تصفية النماذج…' : 'Filter models…'}
+                aria-label={lang === 'ar' ? 'تصفية النماذج' : 'Filter models'}
                 aria-controls="mp-list"
                 aria-activedescendant={activeId}
                 className="field t-xs"
               />
             </div>
           )}
-          <div id="mp-list" role="listbox" aria-label="النماذج المتاحة" className="max-h-72 overflow-auto p-1.5">
-            {groups.length === 0 && <p className="px-2.5 py-4 text-center t-xs text-faint">لا نموذج مطابق</p>}
+          <div id="mp-list" role="listbox" aria-label={lang === 'ar' ? 'النماذج المتاحة' : 'Available models'} className="max-h-72 overflow-auto p-1.5">
+            {groups.length === 0 && <p className="px-2.5 py-4 text-center t-xs text-faint">{lang === 'ar' ? 'لا نموذج مطابق' : 'No matching model'}</p>}
             {groups.map((g) => (
               <div key={g.id} role="group" aria-label={g.name}>
                 <p className="px-2.5 pb-1 pt-2 t-2xs text-faint">{g.name}</p>

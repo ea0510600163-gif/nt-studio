@@ -1,7 +1,4 @@
-export const MAX_LONG_EDGE = 1280
-
-export const NATIVE_1TO1_MAX_W = 1366
-export const NATIVE_1TO1_MAX_H = 768
+const MAX_LONG_EDGE = 1280
 
 export interface Size {
   w: number
@@ -13,14 +10,11 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 export function fitLogical(screenW: number, screenH: number, maxEdge = MAX_LONG_EDGE): Size {
   const sw = Math.max(1, Math.round(Number(screenW) || 1))
   const sh = Math.max(1, Math.round(Number(screenH) || 1))
-  if (sw <= NATIVE_1TO1_MAX_W && sh <= NATIVE_1TO1_MAX_H && maxEdge === MAX_LONG_EDGE) {
-    return { w: sw, h: sh }
-  }
   const k = Math.min(1, maxEdge / Math.max(sw, sh))
   return { w: Math.max(2, Math.round(sw * k)), h: Math.max(2, Math.round(sh * k)) }
 }
 
-export interface PhysicalPoint {
+interface PhysicalPoint {
   physX: number
   physY: number
   nx: number

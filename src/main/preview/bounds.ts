@@ -1,10 +1,10 @@
 import type { Bounds } from '@shared/types'
 
-export const MIN_SIZE = 20
+const MIN_SIZE = 20
 
-export type ClampReason = 'ok' | 'invalid' | 'offscreen' | 'degenerate'
+type ClampReason = 'ok' | 'invalid' | 'offscreen' | 'degenerate'
 
-export interface ClampResult {
+interface ClampResult {
   bounds: Bounds | null
   reason: ClampReason
 }

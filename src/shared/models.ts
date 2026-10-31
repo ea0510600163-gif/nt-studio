@@ -1,5 +1,5 @@
-import type { ApiStyle, ModelInfo } from './types.ts'
-import { CODECRAFT, OPENCODE_GO } from './catalogs.ts'
+import type { ApiStyle, ModelInfo } from './types'
+import { CODECRAFT, OPENCODE_GO } from './catalogs'
 
 export function inferModel(id: string): ModelInfo {
   const s = id.toLowerCase()
@@ -12,7 +12,7 @@ export function inferModel(id: string): ModelInfo {
   return { id, tools: !/instruct-v0|base$|embed|whisper|tts|dall/.test(s), vision, contextWindow, maxOutput: 64_000 }
 }
 
-export interface Preset {
+interface Preset {
   name: string
   baseUrl: string
   apiStyle: ApiStyle

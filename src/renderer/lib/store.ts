@@ -3,9 +3,10 @@ import type {
   AgentEvent, ChatItem, ComputerControlAction, ComputerState, LoadedSession, ModelRef, Phase, PreviewState, ProjectInfo, ProviderPublic, SessionInfo, SessionMode, Settings, SkillInfo, TodoItem
 } from '@shared/types'
 import { validateImages } from '@shared/images'
+import { isEnglish } from './lang'
 
 export type Tab = 'preview' | 'code' | 'terminal' | 'log'
-export type Overlay = null | 'projects' | 'settings' | 'provider' | 'sessions'
+type Overlay = null | 'projects' | 'settings' | 'provider' | 'sessions'
 export type SettingsTab = 'providers' | 'prompts' | 'skills' | 'system'
 
 export interface LogEntry {
@@ -25,7 +26,7 @@ interface State {
   ready: boolean
   providers: ProviderPublic[]
   settings: Settings | null
-  defaultPrompts: { studioPrompt: string; agentPrompt: string }
+  defaultPrompts: { studioPrompt: string; agentPrompt: string; workspaceRoot: string }
   skills: SkillInfo[]
   activeSkill: SkillInfo | null
   settingsTab: SettingsTab
@@ -59,8 +60,9 @@ interface State {
   refreshProjects(): Promise<void>
   refreshSessions(): Promise<void>
   refreshSkills(): Promise<void>
-  saveSkill(input: { id: string; label: string; description: string; content: string }): Promise<SkillInfo>
+  saveSkill(input: { id: string; label: string; labelAr?: string; description: string; descriptionAr?: string; content: string }): Promise<SkillInfo>
   removeSkill(id: string): Promise<void>
+  importSkills(): Promise<{ imported: SkillInfo[]; failed: string[] }>
   setActiveSkill(s: SkillInfo | null): void
   openSettingsTab(tab: SettingsTab): void
   setSettings(p: Partial<Settings>): Promise<void>
@@ -70,7 +72,7 @@ interface State {
   openProject(id: string): Promise<void>
   loadSession(id: string): Promise<void>
   deleteAllChats(): Promise<number>
-  send(text: string, images?: { mediaType: string; data: string }[]): Promise<void>
+  send(text: string, images?: { mediaType: string; data: string }[]): Promise<boolean>
   regenerate(): Promise<void>
   stop(): Promise<void>
   resume(): Promise<void>
@@ -95,8 +97,13 @@ const uid = () => Math.random().toString(36).slice(2, 9)
 let bootPromise: Promise<void> | null = null
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 const lastSeqBySession = new Map<string, number>()
+const en = (): boolean => {
+  const s = useStore.getState().settings?.language
+  if (s === 'ar' || s === 'en') return s === 'en'
+  return isEnglish()
+}
 
-export function shouldApply(e: Pick<AgentEvent, '__seq'>, lastSeqForSession: number | undefined): boolean {
+function shouldApply(e: Pick<AgentEvent, '__seq'>, lastSeqForSession: number | undefined): boolean {
   if (typeof e.__seq !== 'number') return true
   return e.__seq > (lastSeqForSession ?? -Infinity)
 }
@@ -104,11 +111,11 @@ export function shouldApply(e: Pick<AgentEvent, '__seq'>, lastSeqForSession: num
 let curTask: string | undefined
 let curTaskText = ''
 
-function finalizeThinking(items: ChatItem[]): ChatItem[] {
+function finalizeStreaming(items: ChatItem[]): ChatItem[] {
   let hit = false
   const out: ChatItem[] = []
   for (const it of items) {
-    if (it.kind === 'thinking' && it.streaming) {
+    if ((it.kind === 'thinking' || it.kind === 'assistant') && it.streaming) {
       hit = true
       if (it.text.trim()) out.push({ ...it, streaming: false })
       continue
@@ -122,7 +129,7 @@ export const useStore = create<State>((set, get) => ({
   ready: false,
   providers: [],
   settings: null,
-  defaultPrompts: { studioPrompt: '', agentPrompt: '' },
+  defaultPrompts: { studioPrompt: '', agentPrompt: '', workspaceRoot: '' },
   skills: [],
   activeSkill: null,
   settingsTab: 'providers',
@@ -144,9 +151,9 @@ export const useStore = create<State>((set, get) => ({
     plan: [],
     lastAction: null,
     lastActions: [],
-    cursor: { x: 512, y: 384, nx: 0.5, ny: 0.5 },
-    screenWidth: 1920,
-    screenHeight: 1080,
+    cursor: { x: 640, y: 360, nx: 0.5, ny: 0.5 },
+    screenWidth: 1280,
+    screenHeight: 720,
     logicalWidth: 1280,
     logicalHeight: 720,
     activeWindowTitle: '',
@@ -184,7 +191,7 @@ export const useStore = create<State>((set, get) => ({
       nt.on('skills:changed', () => void get().refreshSkills()),
       nt.on('fs:changed', () => get().bumpTreeRev())
     ]
-    void get().refreshSessions().catch(() => get().notify('تعذّر تحميل سجل المحادثات', 'error'))
+    void get().refreshSessions().catch(() => get().notify(en() ? 'Failed to load chat history' : 'تعذّر تحميل سجل المحادثات', 'error'))
     let off = false
     return () => {
       if (off) return
@@ -200,7 +207,7 @@ export const useStore = create<State>((set, get) => ({
       const [providers, settings, defaultPrompts, skills] = await Promise.all([
         nt.providers.list(),
         nt.settings.get(),
-        nt.settings.defaults().catch(() => ({ studioPrompt: '', agentPrompt: '' })),
+        nt.settings.defaults().catch(() => ({ studioPrompt: '', agentPrompt: '', workspaceRoot: '' })),
         nt.skills.list().catch(() => [])
       ])
       set({ providers, settings, defaultPrompts, skills })
@@ -243,6 +250,11 @@ export const useStore = create<State>((set, get) => ({
     await window.nt.skills.remove(id)
     await get().refreshSkills()
   },
+  async importSkills() {
+    const res = await window.nt.skills.import()
+    if (res.imported.length) await get().refreshSkills()
+    return res
+  },
   setActiveSkill(s) {
     set({ activeSkill: s })
   },
@@ -277,8 +289,8 @@ export const useStore = create<State>((set, get) => ({
 
   async setMode(m) {
     if (get().mode === m) return
-    if (get().running) {
-      get().notify('أوقف العمل الجاري أولاً ثم بدّل الوضع', 'warn')
+    if (get().running || get().sessions.some((x) => x.running)) {
+      get().notify(en() ? 'Stop the running task first, then switch mode' : 'أوقف العمل الجاري أولاً ثم بدّل الوضع', 'warn')
       return
     }
     const from = get().mode
@@ -297,18 +309,26 @@ export const useStore = create<State>((set, get) => ({
   },
 
   async newSession() {
+    if (get().running || get().sessions.some((x) => x.running)) {
+      get().notify(en() ? 'Stop the running task first, then start a new chat' : 'أوقف العمل الجاري أولاً ثم ابدأ محادثة جديدة', 'warn')
+      return
+    }
     const l = await window.nt.sessions.create(get().mode)
     get().applyLoaded(l)
     set({ overlay: null })
   },
   async openProject(id) {
+    if (get().running || get().sessions.some((x) => x.running)) {
+      get().notify(en() ? 'Stop the running task first, then switch project' : 'أوقف العمل الجاري أولاً ثم بدّل المشروع', 'warn')
+      return
+    }
     const l = await window.nt.projects.open(id, get().sessionId)
     get().applyLoaded(l)
     set({ overlay: null })
   },
   async loadSession(id) {
-    if (get().running) {
-      get().notify('أوقف العمل الجاري أولاً ثم بدّل الجلسة', 'warn')
+    if (get().running || get().sessions.some((x) => x.running)) {
+      get().notify(en() ? 'Stop the running task first, then switch session' : 'أوقف العمل الجاري أولاً ثم بدّل الجلسة', 'warn')
       return
     }
     const l = await window.nt.sessions.load(id)
@@ -319,7 +339,11 @@ export const useStore = create<State>((set, get) => ({
   async deleteAllChats() {
     const removed = await window.nt.sessions.deleteAll()
     await get().refreshSessions()
-    if (removed > 0 && !get().sessions.some((s) => s.id === get().sessionId)) await get().newSession()
+    if (removed > 0 && !get().sessions.some((s) => s.id === get().sessionId)) {
+      const running = get().sessions.find((s) => s.running)
+      if (running) get().applyLoaded(await window.nt.sessions.load(running.id))
+      else await get().newSession()
+    }
     return removed
   },
 
@@ -328,6 +352,10 @@ export const useStore = create<State>((set, get) => ({
   },
 
   async openNewChatFor(projectId) {
+    if (get().running || get().sessions.some((x) => x.running)) {
+      get().notify(en() ? 'Stop the running task first, then start a new chat' : 'أوقف العمل الجاري أولاً ثم ابدأ محادثة جديدة', 'warn')
+      return
+    }
     const l = await window.nt.sessions.createForProject(projectId)
     get().applyLoaded(l)
     set({ overlay: null })
@@ -335,11 +363,11 @@ export const useStore = create<State>((set, get) => ({
   async newChatForProject() {
     const { project } = get()
     if (!project) {
-      get().notify('افتح مشروعاً أولاً', 'warn')
+      get().notify(en() ? 'Open a project first' : 'افتح مشروعاً أولاً', 'warn')
       return
     }
     await get().openNewChatFor(project.id)
-    get().notify('شات جديد على نفس المشروع', 'info')
+    get().notify(en() ? 'New chat on the same project' : 'شات جديد على نفس المشروع', 'info')
   },
 
   async closePreview() {
@@ -352,60 +380,67 @@ export const useStore = create<State>((set, get) => ({
       const next = await window.nt.computer.control(action, get().sessionId ?? undefined)
       set({ computer: next })
       if (action === 'takeover') {
-        get().notify('✋ تعامل مع الجهاز بنفسك — الماوس والكيبورد بين يديك', 'info')
+        get().notify(en() ? '✋ Take over the machine yourself — mouse and keyboard are yours' : '✋ تعامل مع الجهاز بنفسك — الماوس والكيبورد بين يديك', 'info')
       } else if (action === 'return') {
-        get().notify('🤖 أُعيد التحكم للإيجنت — يقيّم الشاشة الآن ويكمل المهمة', 'info')
+        get().notify(en() ? '🤖 Control returned to the agent — it is reviewing the screen and continuing' : '🤖 أُعيد التحكم للإيجنت — يقيّم الشاشة الآن ويكمل المهمة', 'info')
       } else if (action === 'pause') {
-        get().notify('⏸ أُوقف الإيجنت مؤقتاً', 'info')
+        get().notify(en() ? '⏸ Agent paused' : '⏸ أُوقف الإيجنت مؤقتاً', 'info')
       } else if (action === 'resume') {
-        get().notify('▶ استؤنف عمل الإيجنت', 'info')
+        get().notify(en() ? '▶ Agent resumed' : '▶ استؤنف عمل الإيجنت', 'info')
       } else if (action === 'stop') {
         set({ running: false, phase: 'idle', phaseLabel: '' })
-        get().notify('⏹ أُوقف الإيجنت فوراً', 'warn')
+        get().notify(en() ? '⏹ Agent stopped immediately' : '⏹ أُوقف الإيجنت فوراً', 'warn')
       }
     } catch (e) {
-      get().notify(`تعذّر تنفيذ الأمر: ${e instanceof Error ? e.message : String(e)}`, 'error')
+      get().notify(en() ? `Failed to run command: ${e instanceof Error ? e.message : String(e)}` : `تعذّر تنفيذ الأمر: ${e instanceof Error ? e.message : String(e)}`, 'error')
     }
   },
 
   async send(text, images) {
     const { sessionId, running } = get()
-    if (!sessionId) return
+    if (!sessionId) return false
     const safe = validateImages(images ?? [])
     if (safe.error) {
       get().notify(safe.error, 'warn')
-      return
+      return false
     }
-    if (!text.trim() && !safe.ok.length) return
+    const body = text.trim()
+    if (!body && !safe.ok.length) return false
+    const id = uid()
     set((s) => ({
-      items: [...s.items, { kind: 'user', id: uid(), text: text.trim(), images: safe.ok.map((im) => `data:${im.mediaType};base64,${im.data}`), at: Date.now() }],
+      items: [...s.items, { kind: 'user', id, text: body, images: safe.ok.map((im) => `data:${im.mediaType};base64,${im.data}`), at: Date.now() }],
       running: true,
       needsResume: false
     }))
     try {
-      await window.nt.agent.send(sessionId, text.trim(), get().currentModel() ?? undefined, safe.ok.length ? safe.ok : undefined)
+      await window.nt.agent.send(sessionId, body, get().currentModel() ?? undefined, safe.ok.length ? safe.ok : undefined)
     } catch (e) {
-      set({ running: false, phase: 'idle', phaseLabel: '' })
-      get().notify(`تعذّر بدء العمل: ${(e as Error).message}`, 'error')
-      return
+      set((s) => ({
+        items: s.items.filter((i) => i.id !== id),
+        running,
+        ...(running ? {} : { phase: 'idle' as const, phaseLabel: '' })
+      }))
+      get().notify(en() ? `Failed to start work: ${(e as Error).message}` : `تعذّر بدء العمل: ${(e as Error).message}`, 'error')
+      return false
     }
     if (!running) set({ phase: 'thinking' })
+    return true
   },
   async regenerate() {
     const { sessionId, items, mode } = get()
     if (!sessionId) return
     if (mode === 'agent') {
-      get().notify('إعادة التوليد متاحة في وضع Studio فقط', 'warn')
+      get().notify(en() ? 'Regenerate is available in Studio mode only' : 'إعادة التوليد متاحة في وضع Studio فقط', 'warn')
       return
     }
     if (get().running) {
-      get().notify('أوقف العمل الجاري أولاً', 'warn')
+      get().notify(en() ? 'Stop the running task first' : 'أوقف العمل الجاري أولاً', 'warn')
       return
     }
     let idx = -1
     for (let k = items.length - 1; k >= 0; k--) if (items[k].kind === 'user') { idx = k; break }
     if (idx < 0) {
-      get().notify('لا يوجد طلب سابق لإعادة توليده', 'warn')
+      get().notify(en() ? 'No previous request to regenerate' : 'لا يوجد طلب سابق لإعادة توليده', 'warn')
       return
     }
     set({ items: items.slice(0, idx + 1), running: true, needsResume: false, phase: 'thinking' })
@@ -413,16 +448,18 @@ export const useStore = create<State>((set, get) => ({
       await window.nt.agent.regenerate(sessionId, get().currentModel() ?? undefined)
     } catch (e) {
       set({ running: false, phase: 'idle', phaseLabel: '' })
-      get().notify(`تعذّرت إعادة التوليد: ${(e as Error).message}`, 'error')
+      get().notify(en() ? `Failed to regenerate: ${(e as Error).message}` : `تعذّرت إعادة التوليد: ${(e as Error).message}`, 'error')
     }
   },
   async stop() {
     const st = get()
-    const target = st.sessions.find((x) => x.running)?.id ?? st.sessionId
+    const target = st.running ? st.sessionId : (st.sessions.find((x) => x.running)?.id ?? st.sessionId)
     if (!target) return
-    set({ phase: 'stopping', phaseLabel: 'جارٍ إيقاف الوكيل…' })
+    const stopsCurrent = target === st.sessionId
+    set({ phase: 'stopping', phaseLabel: en() ? 'Stopping the agent…' : 'جارٍ إيقاف الوكيل…' })
     try { await window.nt.agent.stop(target) }
-    catch (e) { get().notify(`تعذّر إيقاف العمل: ${e instanceof Error ? e.message : String(e)}`, 'error') }
+    catch (e) { get().notify(en() ? `Failed to stop work: ${e instanceof Error ? e.message : String(e)}` : `تعذّر إيقاف العمل: ${e instanceof Error ? e.message : String(e)}`, 'error') }
+    if (!stopsCurrent) set({ phase: 'idle', phaseLabel: '' })
     void get().refreshSessions().catch(() => {})
   },
   async resume() {
@@ -433,7 +470,7 @@ export const useStore = create<State>((set, get) => ({
     try { await window.nt.agent.resume(id, get().currentModel() ?? undefined) }
     catch (e) {
       set({ running: false, needsResume: true, phase: 'idle' })
-      get().notify(`تعذّر استئناف العمل: ${e instanceof Error ? e.message : String(e)}`, 'error')
+      get().notify(en() ? `Failed to resume work: ${e instanceof Error ? e.message : String(e)}` : `تعذّر استئناف العمل: ${e instanceof Error ? e.message : String(e)}`, 'error')
     }
   },
   async answer(askId, value) {
@@ -443,7 +480,7 @@ export const useStore = create<State>((set, get) => ({
     try { await window.nt.agent.answer(askId, value) }
     catch (e) {
       set((s) => ({ items: s.items.map((i) => i.kind === 'ask' && i.id === askId ? { ...i, answered: undefined } : i) }))
-      get().notify(`تعذّر إرسال الإجابة: ${e instanceof Error ? e.message : String(e)}`, 'error')
+      get().notify(en() ? `Failed to send answer: ${e instanceof Error ? e.message : String(e)}` : `تعذّر إرسال الإجابة: ${e instanceof Error ? e.message : String(e)}`, 'error')
     }
   },
 
@@ -468,7 +505,10 @@ export const useStore = create<State>((set, get) => ({
   },
 
   handle(e) {
-    if (e.sessionId !== get().sessionId) return
+    if (e.sessionId !== get().sessionId) {
+      if (e.t === 'run_end') void get().refreshSessions().catch(() => {})
+      return
+    }
     const last = lastSeqBySession.get(e.sessionId)
     if (!shouldApply(e, last)) return
     if (typeof e.__seq === 'number') lastSeqBySession.set(e.sessionId, e.__seq)
@@ -480,12 +520,12 @@ export const useStore = create<State>((set, get) => ({
         set((s) => {
           const last = s.items[s.items.length - 1]
           if (last?.kind === 'assistant' && last.streaming) return { items: [...s.items.slice(0, -1), { ...last, text: last.text + e.text }] }
-          const items = finalizeThinking(s.items)
+          const items = finalizeStreaming(s.items)
           return { items: [...items, { kind: 'assistant', id: uid(), text: e.text, streaming: true, task: curTask, taskText: curTaskText }] }
         })
         break
       case 'thinking_start':
-        set((s) => ({ items: [...finalizeThinking(s.items), { kind: 'thinking', id: e.id, text: '', streaming: true, task: curTask, taskText: curTaskText }] }))
+        set((s) => ({ items: [...finalizeStreaming(s.items), { kind: 'thinking', id: e.id, text: '', streaming: true, task: curTask, taskText: curTaskText }] }))
         break
       case 'thinking_delta':
         set((s) => {
@@ -502,22 +542,28 @@ export const useStore = create<State>((set, get) => ({
         break
       case 'text_reset':
         set((s) => {
-          const last = s.items[s.items.length - 1]
-          return last?.kind === 'assistant' && last.streaming ? { items: s.items.slice(0, -1) } : {}
+          const items = s.items.some((i) => i.kind === 'tool' && i.pending) ? s.items.filter((i) => !(i.kind === 'tool' && i.pending)) : s.items
+          const last = items[items.length - 1]
+          if (last?.kind === 'assistant' && last.streaming) return { items: items.slice(0, -1) }
+          return items === s.items ? {} : { items }
         })
         break
       case 'assistant_done':
+        set((s) => ({ items: finalizeStreaming(s.items) }))
+        break
+      case 'tool_pending':
         set((s) => {
-          const items = finalizeThinking(s.items)
-          const last = items[items.length - 1]
-          if (last?.kind === 'assistant' && last.streaming) return { items: last.text.trim() ? [...items.slice(0, -1), { ...last, streaming: false }] : items.slice(0, -1) }
-          return { items }
+          if (s.items.some((i) => i.id === e.callId)) return {}
+          const items = finalizeStreaming(s.items)
+          return { items: [...items, { kind: 'tool', id: e.callId, name: e.name, input: undefined, status: 'running', pending: true, task: curTask, taskText: curTaskText }] }
         })
         break
       case 'tool_start':
         set((s) => {
-          if (s.items.some((i) => i.id === e.callId)) return { phase: 'acting' }
-          const items = finalizeThinking(s.items)
+          const found = s.items.find((i): i is Extract<ChatItem, { kind: 'tool' }> => i.kind === 'tool' && i.id === e.callId)
+          if (found?.pending) return { items: s.items.map((i) => (i === found ? { ...found, name: e.name, input: e.input, pending: false } : i)), phase: 'acting' }
+          if (found) return { phase: 'acting' }
+          const items = finalizeStreaming(s.items)
           return { items: [...items, { kind: 'tool', id: e.callId, name: e.name, input: e.input, status: 'running', task: curTask, taskText: curTaskText }], phase: 'acting' }
         })
         break
@@ -569,8 +615,8 @@ export const useStore = create<State>((set, get) => ({
         break
       case 'run_end':
         set((s) => {
-          const items = finalizeThinking(s.items)
-          return { items, running: false, phase: 'idle', phaseLabel: '', needsResume: e.reason === 'error' || e.reason === 'max_steps' }
+          const items = finalizeStreaming(s.items)
+          return { items, running: false, phase: 'idle', phaseLabel: '', needsResume: e.reason !== 'done' && e.reason !== 'stopped' }
         })
         void get().refreshProjects()
         void get().refreshSessions().catch(() => {})

@@ -1,5 +1,5 @@
 import type { ApiStyle, ModelInfo } from './types'
-import { inferModel } from './models.ts'
+import { inferModel } from './models'
 
 type Raw = Record<string, unknown>
 

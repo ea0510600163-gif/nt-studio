@@ -1,7 +1,7 @@
-import { LIMITS } from '../config.ts'
-import { abortError } from '../util.ts'
-import { LlmError } from './types.ts'
-import { classifyStatus, parseRetryAfter } from './retry.ts'
+import { LIMITS } from '../config'
+import { abortError } from '../util/index'
+import { LlmError } from './types'
+import { classifyStatus, parseRetryAfter } from './retry'
 
 const NON_SSE_SNIFF_CHARS = 8192
 
@@ -34,7 +34,7 @@ function bestEffortMessage(text: string): string {
   return raw ? raw.slice(0, 600) : 'بلا محتوى'
 }
 
-export function httpError(res: Response, text: string): LlmError {
+function httpError(res: Response, text: string): LlmError {
   let msg = text.slice(0, 600)
   try {
     const j = JSON.parse(text)

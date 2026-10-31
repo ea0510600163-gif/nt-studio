@@ -1,11 +1,11 @@
-export const FP_COLS = 32
-export const FP_ROWS = 24
+const FP_COLS = 32
+const FP_ROWS = 24
 
-export const MAD_MIN = 2.5
-export const CELLS_MIN = 8
-export const CELL_DELTA = 24
+const MAD_MIN = 2.5
+const CELLS_MIN = 8
+const CELL_DELTA = 24
 
-export const UNCHANGED_REPEATS_BEFORE_BLOCK = 2
+const UNCHANGED_REPEATS_BEFORE_BLOCK = 2
 
 export type FrameFingerprint = Uint8Array
 
@@ -34,7 +34,7 @@ export function fingerprintBitmap(pixels: Uint8Array | Buffer, width: number, he
   return fp
 }
 
-export interface FrameChange {
+interface FrameChange {
   changed: boolean
   mad: number
   changedCells: number
@@ -100,7 +100,7 @@ export function actionSignature(
   return parts.join('|')
 }
 
-export interface CycleVerdict {
+interface CycleVerdict {
   blocked: boolean
   repeats: number
   unchangedRepeats: number
@@ -112,17 +112,17 @@ export function stuckAlternatives(kind: string, x?: number, y?: number): string 
   return (
     `ملاحظة بصرية: ${where} تكرر ولم تتغيّر الشاشة.\n` +
     'بدائل متاحة عند الحاجة:\n' +
-    '1) في المتصفح: key "ctrl+l" لإبراز شريط العنوان ثم type بنص الرابط/الاستعلام مباشرةً (+ Enter).\n' +
+    '1) في المتصفح: key "ctrl+l" يبرز شريط العنوان، ثم type بنص الرابط/الاستعلام (+ Enter).\n' +
     '2) key "Tab" أو "shift+Tab" للتنقل بين العناصر، أو scroll إن كان العنصر خارج الشاشة.\n' +
-    '3) خذ screenshot جديدة، أو desktop_app action="list_windows" للتحقق من النافذة النشطة.\n' +
-    '4) إن كان الموقع بطيئاً: wait 2 ثوانٍ ثم أعد الفحص.'
+    '3) screenshot جديدة أو desktop_app action="list_windows" للتحقق من النافذة النشطة.\n' +
+    '4) إن كان الموقع بطيئاً: wait ثانيتان ثم فحص جديد.'
   )
 }
 
-export function stuckWarning(kind: string, x?: number, y?: number): string {
+function stuckWarning(kind: string, x?: number, y?: number): string {
   return (
     `ملاحظة: لم تتغيّر الشاشة بعد ${describeAction(kind, x, y)}. ` +
-    'يمكنك تجربة ctrl+l + كتابة الرابط مباشرة، أو Tab للتنقل، أو scroll/فحص النوافذ.'
+    'من البدائل المتاحة: ctrl+l ثم كتابة الرابط مباشرة، أو Tab للتنقل، أو scroll/فحص النوافذ.'
   )
 }
 

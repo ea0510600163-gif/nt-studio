@@ -1,4 +1,4 @@
-import type { AgentEvent, ImageAttachment, ModelInfo, ModelRef, Phase, ProjectInfo, TodoItem } from '@shared/types'
+import type { AgentEvent, BudgetStopReason, ImageAttachment, ModelInfo, ModelRef, Phase, ProjectInfo, RunEndReason, Settings, TodoItem } from '@shared/types'
 import { compactAtThreshold, FALLBACK_ATTEMPTS, IDLE_MS_PATIENT, LIMITS, PRIMARY_ATTEMPTS, SUMMARIZER_ATTEMPTS, idleMsForAttempt } from '../config'
 import { send } from '../bus'
 import { log, redact } from '../logger'
@@ -7,23 +7,22 @@ import { withRetry } from '../providers/retry'
 import { Block, LlmError, LlmResult, Msg, ToolSchema } from '../providers/types'
 import { ResolvedTarget, getSettings, listVisionModel, resolveModel } from '../store/providers'
 import { db } from '../store/db'
-import { getTool, toSchemas, toolsForMode } from '../tools/registry'
-import { gateTool } from '../tools/permission'
-import { toolValidationError } from '../tools/types'
-import type { Tool, ToolContext, ToolResult } from '../tools/types'
-import { abortError, abortable, clip, errMsg, isAbort, uid } from '../util'
+import { ALL_TOOLS, getTool, toSchemas } from '../tools/registry'
+import type { ToolContext, ToolResult } from '../tools/types'
+import { abortError, clip, errMsg, isAbort, uid } from '../util/index'
 import { checkpoint, logToolCallTrimmed, touchProject } from '../workspace/projects'
 import { buildCompacted, dropStaleImages, estimateTokens, persistable, shrinkOld } from './context'
-import { LoopGuard, callSignature, normalizeTarget } from './loopGuard'
+import { LoopGuard, normalizeTarget } from './loopGuard'
 import { actionsDigest, agentMemorySection, createAgentMemory, recordAction, recordAgentFile, setAgentGoal } from './agentMemory'
 import { longTermSection, recordTaskOutcome } from './agentNotes'
 import { pickModelRef } from './modelRef'
 import { buildSystemPrompt } from './prompt'
-import { Session } from './session'
+import { Session, isDefaultSessionTitle } from './session'
 import { addCost } from '../providers/cost'
 import { promoteReasoningAnswer } from './chatItems'
-import { opencodeSessionKey } from '../providers/opencode/headers'
+import { opencodeSessionKey } from '../providers/opencode/sessionKey'
 import { desktopController } from '../desktop/controller'
+import { executeTool } from './toolExecutor'
 
 const emit = (e: AgentEvent) => send('agent:event', e)
 
@@ -94,11 +93,6 @@ function makeCtx(s: Session, signal: AbortSignal, vision: boolean, model: () => 
   }
 }
 
-function validate(tool: Tool, input: any): string | null {
-  if (input && typeof input === 'object' && '__parse_error' in input) return `معطيات الأداة غير صالحة: ${input.__parse_error}`
-  return toolValidationError(tool, input)
-}
-
 function clipInput(v: unknown, max = 1200, depth = 0): unknown {
   if (depth > 3) return '…'
   if (typeof v === 'string') return v.length > max ? `${v.slice(0, max)}… [${v.length} حرفاً]` : v
@@ -111,77 +105,15 @@ function clipInput(v: unknown, max = 1200, depth = 0): unknown {
   return v
 }
 
-const BROWSER_TOOLS = new Set(['computer', 'desktop_app', 'progress', 'browser_screenshot', 'browser_snapshot', 'browser_click', 'browser_type', 'browser_press', 'browser_scroll', 'browser_wait', 'browser_console', 'browser_resize', 'browser_eval', 'browser_audit', 'preview_open', 'preview_reload', 'visual_check', 'web_open', 'browser_nav', 'browser_upload'])
-const SHELL_TOOLS = new Set(['run_command', 'read_process_output', 'send_process_input', 'stop_process', 'list_processes', 'spawn_agent'])
-
-function waitedTimeoutMs(waitMs: number): number {
-  return Math.min(Math.max(waitMs, 5_000), 300_000) + 45_000
-}
-
-function toolTimeoutMs(name: string, input: Record<string, unknown>): number {
-  if (SHELL_TOOLS.has(name)) return 0
-  if (name === 'computer' || name === 'desktop_app') return 180_000
-  if (name === 'preview_open') return waitedTimeoutMs((Number(input.wait_sec) || 60) * 1000)
-  if (name === 'browser_wait') return waitedTimeoutMs(Number(input.ms) || Number(input.timeout_ms) || 8_000)
-  if (BROWSER_TOOLS.has(name)) return 60_000
-  if (name === 'web_search' || name === 'web_fetch') return 45_000
-  return 120_000
-}
-
-async function approvalGate(s: Session, name: string, input: unknown, ctx: ToolContext): Promise<string | null> {
-  return await gateTool({
-    permissionMode: getSettings().permissionMode,
-    sessionId: s.id,
-    toolName: name,
-    args: input,
-    cwd: ctx.cwd(),
-    signal: ctx.signal,
-    setPhase: (p) => ctx.setPhase(p, p === 'waiting' ? 'بانتظار موافقتك' : undefined)
-  })
-}
-
 async function runOne(s: Session, use: Extract<Block, { type: 'tool_use' }>, ctx: ToolContext): Promise<ToolResult> {
   const tool = getTool(use.name)
-  const allowed = toolsForMode(s.mode)
+  const allowed = ALL_TOOLS
   const started = Date.now()
   emit({ t: 'tool_start', sessionId: s.id, callId: use.id, name: use.name, input: clipInput(use.input) })
   let res: ToolResult
-  try {
-    if (use.name === SYNTHETIC_TOOL) res = { content: `استدعاء أداة غير صالح: ${use.input?.__parse_error ?? ''}\nأعد الاستدعاء بصيغة JSON صحيحة.`, isError: true }
-    else if (!tool || !allowed.includes(tool)) res = { content: `الأداة "${use.name}" غير متاحة. المتاح: ${allowed.map((t) => t.name).join(', ')}`, isError: true }
-    else {
-      const bad = validate(tool, use.input)
-      if (bad) res = { content: bad, isError: true }
-      else {
-        const denied = await approvalGate(s, use.name, use.input ?? {}, ctx)
-        if (denied) res = { content: denied, isError: true }
-        else {
-          if (tool.phase) ctx.setPhase(tool.phase, undefined)
-          const callCtx: ToolContext = { ...ctx, callId: use.id }
-          const timeout = toolTimeoutMs(use.name, (use.input ?? {}) as Record<string, unknown>)
-          const run = (async (): Promise<ToolResult> => {
-            if (timeout > 0) {
-              let timerId: ReturnType<typeof setTimeout> | undefined
-              return await Promise.race([
-                tool.run(use.input ?? {}, callCtx).finally(() => { if (timerId) clearTimeout(timerId) }),
-                new Promise<never>((_, reject) => {
-                  timerId = setTimeout(() => reject(new Error(`انتهت مهلة الأداة (${timeout / 1000}ث). قلّل حجم الطلب أو قسّمه.`)), timeout)
-                })
-              ])
-            }
-            return await tool.run(use.input ?? {}, callCtx)
-          })()
-          res = await abortable(run, callCtx.signal)
-        }
-      }
-    }
-  } catch (e) {
-    if (isAbort(e)) res = { content: 'أوقف المستخدم العملية.', isError: true }
-    else {
-      log.error(`فشل الأداة ${use.name}`, errMsg(e))
-      res = { content: `خطأ داخلي في الأداة: ${errMsg(e)}`, isError: true }
-    }
-  }
+  if (use.name === SYNTHETIC_TOOL) res = { content: `استدعاء أداة غير صالح: ${use.input?.__parse_error ?? ''}\nصيغة JSON الصحيحة مطلوبة لتنفيذ أي أداة.`, isError: true }
+  else if (!tool || !allowed.includes(tool)) res = { content: `الأداة "${use.name}" غير متاحة. المتاح: ${allowed.map((t) => t.name).join(', ')}`, isError: true }
+  else res = await executeTool(tool, use.input, ctx, use.id)
   res = { ...res, content: redact(clip(res.content, LIMITS.toolOutputChars)) }
   const ms = Date.now() - started
   emit({
@@ -199,6 +131,7 @@ async function runOne(s: Session, use: Extract<Block, { type: 'tool_use' }>, ctx
 }
 
 const PARALLEL_FILE_MUTATIONS = new Set(['write_file', 'edit_file', 'make_dir'])
+const EARLY_ROW_TOOLS = new Set(['write_file', 'edit_file'])
 
 async function execTools(s: Session, calls: Extract<Block, { type: 'tool_use' }>[], ctx: ToolContext): Promise<Map<string, ToolResult>> {
   const out = new Map<string, ToolResult>()
@@ -238,7 +171,6 @@ async function execTools(s: Session, calls: Extract<Block, { type: 'tool_use' }>
 }
 
 interface Active {
-  primary: ResolvedTarget
   fallback: ResolvedTarget | null
   current: ResolvedTarget
   sessionId: string
@@ -295,6 +227,9 @@ async function llmTurn(s: Session, a: Active, system: string, schemas: ToolSchem
                   }
                   thinkChars += d.length
                   emit({ t: 'thinking_delta', sessionId: s.id, id: thinkId, text: d })
+                },
+                onToolStart: (id, name) => {
+                  if (EARLY_ROW_TOOLS.has(name)) emit({ t: 'tool_pending', sessionId: s.id, callId: id, name })
                 }
               }
             )
@@ -335,10 +270,9 @@ async function llmTurn(s: Session, a: Active, system: string, schemas: ToolSchem
         project: s.project,
         plan: s.plan,
         model: a.current.model,
-        lastUserText: [...s.messages].reverse().find((m) => m.role === 'user')?.content.find((b) => b.type === 'text')?.text?.slice(0, 2000),
         mode: s.mode,
         memory: memoryFor(s),
-        display: desktopController.logicalSize()
+        display: desktopController.displayFacts()
       })
       return await attemptWith(a.current, FALLBACK_ATTEMPTS)
     }
@@ -368,8 +302,6 @@ async function summarizer(s: Session, a: Active, signal: AbortSignal) {
   }
 }
 
-export { LoopGuard, callSignature } from './loopGuard'
-
 function persistPush(s: Session, msgs: Msg[]) {
   s.messages.push(...msgs)
   db().msgAppend(s.id, msgs.map(persistable))
@@ -389,20 +321,38 @@ function drainPending(s: Session) {
     }
   }
   if (!blocks.length) return
-  persistPush(s, [{ role: 'user', content: blocks }])
+  persistPush(s, [{ role: 'user', origin: 'human', content: blocks }])
 }
 
 function truncationAdvice(times: number): string {
   const base =
-    'قُطع ردك عند حد الإخراج قبل اكتماله. استدعاء أداة كبير واحد لن ينجح مهما أعدته — قسّم العمل: ' +
-    'اكتب الملف الأساسي بحجم صغير، ثم أضف الباقي على دفعات عبر write_file مع append=true، ' +
-    'أو وزّع المحتوى على أكثر من ملف/وحدة واستوردها. لا تعِد إرسال نفس المحتوى الضخم كما هو.'
+    'قُطع الرد عند حد الإخراج قبل اكتماله، فلم يُنفَّذ استدعاء الأداة. ' +
+    'حد الإخراج ينطبق على كل استدعاء على حدة. الإمكانات المتاحة في الأدوات: كتابة الملف الأساسي بحجم صغير، ' +
+    'ثم الإضافة على دفعات عبر write_file مع append=true، أو توزيع المحتوى على أكثر من ملف أو وحدة واستيرادها.'
   return times >= 3
-    ? `${base} (حدث هذا ${times} مرات متتالية — قلّل حجم كل استدعاء إلى النصف على الأقل فوراً.)`
+    ? `${base} (تكرر القطع ${times} مرات متتالية، وحجم كل استدعاء يحتاج إلى النصف على الأقل.)`
     : base
 }
 
-export interface RunOptions {
+class RunBudgetStop extends Error {
+  constructor(
+    readonly reason: BudgetStopReason,
+    message: string
+  ) {
+    super(message)
+  }
+}
+
+function enforceRunBudget(s: Session, settings: Settings, step: number, runStartedAt: number): void {
+  if (step > settings.maxSteps)
+    throw new RunBudgetStop('max_steps', `بلغ الوكيل حد الخطوات لهذه الجولة (${settings.maxSteps}). اضغط «استئناف» للمتابعة.`)
+  if (s.cumulativeSteps > settings.maxTotalStepsAcrossResumes)
+    throw new RunBudgetStop('max_total_steps', `بلغت المهمة حد الخطوات الإجمالي عبر الاستئنافات (${settings.maxTotalStepsAcrossResumes}). ارفع الحد من الإعدادات ثم اضغط «استئناف».`)
+  if (Date.now() - runStartedAt >= settings.maxRunMs)
+    throw new RunBudgetStop('max_run_ms', `بلغت الجولة حد الزمن (${Math.round(settings.maxRunMs / 60_000)} دقيقة). اضغط «استئناف» للمتابعة.`)
+}
+
+interface RunOptions {
   userText?: string
   model?: ModelRef
   images?: ImageAttachment[]
@@ -427,11 +377,13 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
   }
   s.model = { providerId: primary.provider.id, modelId: primary.model.id }
   const sessionKey = opencodeSessionKey(primary.provider.id, s.projectId)
-  const active: Active = { primary, fallback: resolveModel(settings.fallbackModel), current: primary, sessionId: sessionKey }
+  const fallbackTarget = resolveModel(settings.fallbackModel)
+  const fallback = fallbackTarget && (fallbackTarget.provider.apiKey || /localhost|127\.0\.0\.1/.test(fallbackTarget.provider.baseUrl)) ? fallbackTarget : null
+  const active: Active = { fallback, current: primary, sessionId: sessionKey }
   log.info(`run start: ${active.current.provider.name}/${active.current.model.id} رسائل=${s.messages.length} مشروع=${s.projectId ?? 'لا'} session=${sessionKey}`)
   const images = (opts.images ?? []).filter((im) => im.mediaType.startsWith('image/') && im.data)
   if (images.length && !active.current.model.vision) {
-    const visionFallback = active.fallback?.model.vision ? active.fallback : null
+    const visionFallback = active.fallback?.model.vision && (active.fallback.provider.apiKey || /localhost|127\.0\.0\.1/.test(active.fallback.provider.baseUrl)) ? active.fallback : null
     const visionPrimary = listVisionModel()
     const visionTarget = visionFallback ?? visionPrimary
     if (visionTarget && !sameTarget(active.current, visionTarget)) {
@@ -462,7 +414,8 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
   repairDangling(s)
 
   if (opts.userText || images.length) {
-    if (opts.userText && (s.title === 'محادثة جديدة' || s.title === 'وكيل المتصفح' || s.title === 'إيجنت الكمبيوتر'))
+    s.cumulativeSteps = 0
+    if (opts.userText && isDefaultSessionTitle(s.title))
       s.title = opts.userText.replace(/\s+/g, ' ').slice(0, 60)
     const blocks: Block[] = []
     if (opts.userText) blocks.push({ type: 'text', text: opts.userText })
@@ -477,26 +430,25 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
         blocks.push({ type: 'image', mediaType: initShot.mediaType, data: initShot.data })
       } catch {}
     }
-    persistPush(s, [{ role: 'user', content: blocks, at: Date.now() }])
+    persistPush(s, [{ role: 'user', origin: 'human', content: blocks, at: Date.now() }])
   } else if (s.mode === 'agent') {
     const digest = s.memory ? actionsDigest(s.memory) : ''
-    const blocks: Block[] = [{ type: 'text', text: `[استئناف العمل]\n${digest ? `${digest}\n` : ''}افحص الشاشة الآن ثم تابع من حيث توقفت دون إعادة ما أُنجز.` }]
+    const blocks: Block[] = [{ type: 'text', text: `[استئناف العمل]\n${digest ? `${digest}\n` : ''}الحالة الحالية معروضة في لقطة الشاشة المرفقة.` }]
     if (active.current.model.vision) {
       try {
         const shot = await desktopController.screenshot(true)
         blocks.push({ type: 'image', mediaType: shot.mediaType, data: shot.data })
       } catch {}
     }
-    persistPush(s, [{ role: 'user', content: blocks, at: Date.now() }])
+    persistPush(s, [{ role: 'user', origin: 'system', content: blocks, at: Date.now() }])
   } else s.save()
 
-  if (opts.userText || images.length || s.runStartedAt == null) s.startRunBudget()
-
   const guard = new LoopGuard()
-  let reason: 'done' | 'stopped' | 'error' | 'max_steps' = 'done'
+  const runStartedAt = Date.now()
+  let reason: RunEndReason = 'done'
   let emptyRetries = 0
   let truncations = 0
-  const toolSchemas = toSchemas(toolsForMode(s.mode))
+  const toolSchemas = toSchemas(ALL_TOOLS)
   const toolsChars = JSON.stringify(toolSchemas).length
 
   try {
@@ -509,7 +461,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
           const takeoverBlocks: Block[] = [
             {
               type: 'text',
-              text: 'The human has taken over and made changes. Re-assess the current screen state and continue the task.\n[استلم المستخدم التحكم بالماوس والكيبورد مؤقتاً وأجرى تعديلات على الشاشة. افحص اللقطة الجديدة المرفقة بعناية وأكمل المهمة.]'
+              text: 'The human has taken over and made changes. A fresh screenshot reflects the current screen state.\n[استلم المستخدم التحكم بالماوس والكيبورد مؤقتاً وأجرى تعديلات على الشاشة. اللقطة المرفقة تعرض الحالة الحالية.]'
             }
           ]
           if (active.current.model.vision) {
@@ -518,21 +470,18 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
               takeoverBlocks.push({ type: 'image', mediaType: fresh.mediaType, data: fresh.data })
             } catch {}
           }
-          persistPush(s, [{ role: 'user', content: takeoverBlocks }])
+          persistPush(s, [{ role: 'user', origin: 'system', content: takeoverBlocks }])
         }
-        desktopController.incrementStep()
-        desktopController.setStatus('thinking')
+        if (desktopController.ownsSession(s.id)) {
+          desktopController.incrementStep()
+          desktopController.setStatus('thinking')
+        }
       }
       s.cumulativeSteps++
-      if (s.mode !== 'agent' && step > settings.maxSteps) {
-        reason = 'max_steps'
-        emit({ t: 'notice', sessionId: s.id, level: 'warn', text: `بلغ الوكيل حد الخطوات (${settings.maxSteps}). يمكنك الضغط على «استئناف» للمتابعة.` })
-        break
-      }
+      enforceRunBudget(s, settings, step, runStartedAt)
       drainPending(s)
 
-      const lastUserText = [...s.messages].reverse().find((m) => m.role === 'user')?.content.find((b) => b.type === 'text')?.text?.slice(0, 2000)
-      let system = await buildSystemPrompt({ settings, project: s.project, plan: s.plan, model: active.current.model, lastUserText, mode: s.mode, memory: memoryFor(s), display: desktopController.logicalSize() })
+      let system = await buildSystemPrompt({ settings, project: s.project, plan: s.plan, model: active.current.model, mode: s.mode, memory: memoryFor(s), display: desktopController.displayFacts() })
       let trimmed = dropStaleImages(s.messages)
       trimmed = shrinkOld(s.messages) || trimmed
       let tokens = estimateTokens(system, s.messages, toolsChars)
@@ -545,7 +494,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
           trimmed = shrinkOld(s.messages, 4, true) || trimmed
           emit({ t: 'notice', sessionId: s.id, level: 'warn', text: 'تعذّر تلخيص السياق؛ قُلّصت الرسائل القديمة بقوة بدلاً من ذلك.' })
         }
-        system = await buildSystemPrompt({ settings, project: s.project, plan: s.plan, model: active.current.model, lastUserText, mode: s.mode, memory: memoryFor(s), display: desktopController.logicalSize() })
+        system = await buildSystemPrompt({ settings, project: s.project, plan: s.plan, model: active.current.model, mode: s.mode, memory: memoryFor(s), display: desktopController.displayFacts() })
         tokens = estimateTokens(system, s.messages, toolsChars)
       }
 
@@ -554,6 +503,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
         result = await llmTurn(s, active, system, toolSchemas, signal)
       } catch (e) {
         if (e instanceof LlmError && e.kind === 'context') {
+          enforceRunBudget(s, settings, step, runStartedAt)
           emit({ t: 'notice', sessionId: s.id, level: 'warn', text: 'تجاوز السياق حد النموذج؛ جارٍ التلخيص ثم المحاولة مجدداً.' })
           trimmed = shrinkOld(s.messages, 4, true) || trimmed
           const compacted = await compactNow(s, active, signal, 6)
@@ -561,7 +511,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
             shrinkOld(s.messages, 4, true)
             emit({ t: 'notice', sessionId: s.id, level: 'warn', text: 'فشل تلخيص السياق؛ قُلّص السجل بقوة قبل إعادة المحاولة.' })
           }
-          system = await buildSystemPrompt({ settings, project: s.project, plan: s.plan, model: active.current.model, lastUserText, mode: s.mode, memory: memoryFor(s), display: desktopController.logicalSize() })
+          system = await buildSystemPrompt({ settings, project: s.project, plan: s.plan, model: active.current.model, mode: s.mode, memory: memoryFor(s), display: desktopController.displayFacts() })
           result = await llmTurn(s, active, system, toolSchemas, signal)
         } else throw e
       }
@@ -570,7 +520,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
       const uses = result.content.filter((b): b is Extract<Block, { type: 'tool_use' }> => b.type === 'tool_use')
       result.content = promoteReasoningAnswer(result.content)
       const text = result.content.map((b) => (b.type === 'text' ? b.text : '')).join('').trim()
-      if (s.mode === 'agent' && text) {
+      if (s.mode === 'agent' && text && desktopController.ownsSession(s.id)) {
         desktopController.setThought(text)
       }
       emit({ t: 'assistant_done', sessionId: s.id })
@@ -592,11 +542,11 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
 
       if (!uses.length && !text) {
         if (result.truncated) {
-          persistPush(s, [{ role: 'user', content: [{ type: 'text', text: truncationAdvice(truncations) }] }])
+          persistPush(s, [{ role: 'user', origin: 'system', content: [{ type: 'text', text: truncationAdvice(truncations) }] }])
           continue
         }
         if (++emptyRetries > 2) throw new LlmError('أعاد النموذج ردوداً فارغة متكررة. جرّب نموذجاً آخر.')
-        persistPush(s, [{ role: 'user', content: [{ type: 'text', text: 'ردّك السابق كان فارغاً. تابع العمل: استخدم أداة أو قدّم الملخص النهائي.' }] }])
+        persistPush(s, [{ role: 'user', origin: 'system', content: [{ type: 'text', text: 'الرد السابق كان فارغاً؛ لا تغييرات جديدة في الحالة.' }] }])
         continue
       }
       emptyRetries = 0
@@ -604,7 +554,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
       if (!uses.length) {
         persistPush(s, [{ role: 'assistant', content: result.content }])
         if (result.truncated) {
-          persistPush(s, [{ role: 'user', content: [{ type: 'text', text: truncationAdvice(truncations) }] }])
+          persistPush(s, [{ role: 'user', origin: 'system', content: [{ type: 'text', text: truncationAdvice(truncations) }] }])
           continue
         }
         if (s.pending.length) continue
@@ -613,14 +563,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
       }
 
       const assistantMsg: Msg = { role: 'assistant', content: result.content }
-      s.messages.push(assistantMsg)
-      let results: Map<string, ToolResult>
-      try {
-        results = await execTools(s, uses, ctx)
-      } catch (e) {
-        s.messages.pop()
-        throw e
-      }
+      const results = await execTools(s, uses, ctx)
       const blocks: Block[] = uses.map((u) => {
         if (broken.some((b) => b.id === u.id))
           return {
@@ -652,8 +595,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
         }
       }
 
-      const resultMsg: Msg = { role: 'user', content: blocks }
-      s.messages.pop()
+      const resultMsg: Msg = { role: 'user', origin: 'tool', content: blocks }
       persistPush(s, [assistantMsg, resultMsg])
       const dropped = dropStaleImages(s.messages)
       const shrunk = shrinkOld(s.messages)
@@ -662,7 +604,10 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
       if (signal.aborted) throw abortError()
     }
   } catch (e) {
-    if (isAbort(e)) reason = 'stopped'
+    if (e instanceof RunBudgetStop) {
+      reason = e.reason
+      emit({ t: 'notice', sessionId: s.id, level: 'warn', text: e.message })
+    } else if (isAbort(e)) reason = 'stopped'
     else {
       reason = 'error'
       const msg = e instanceof LlmError ? e.message : errMsg(e)
@@ -672,8 +617,10 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
   } finally {
     s.running = false
     s.abort = null
-    s.resumable = reason === 'error' || reason === 'max_steps'
-    for (const [, resolve] of s.asks) resolve('')
+    s.resumable = reason !== 'done' && reason !== 'stopped'
+    const pendingAsks = [...s.asks.values()]
+    s.asks.clear()
+    for (const resolve of pendingAsks) resolve('')
     s.save()
     if (s.mode === 'agent') {
       desktopController.endSession(reason)
@@ -689,7 +636,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
   }
 }
 
-export async function compactNow(s: Session, a: Active, signal: AbortSignal, keep = 10): Promise<boolean> {
+async function compactNow(s: Session, a: Active, signal: AbortSignal, keep = 10): Promise<boolean> {
   emit({ t: 'status', sessionId: s.id, phase: 'compacting', label: 'تلخيص السياق' })
   try {
     const summarize = await summarizer(s, a, signal)
@@ -716,7 +663,7 @@ export async function compactNow(s: Session, a: Active, signal: AbortSignal, kee
   }
 }
 
-export function repairDangling(s: Session) {
+function repairDangling(s: Session) {
   const stubs: Block[] = []
   for (let i = s.messages.length - 1; i >= 0; i--) {
     const m = s.messages[i]
@@ -730,11 +677,11 @@ export function repairDangling(s: Session) {
       stubs.push({
         type: 'tool_result',
         tool_use_id: u.id,
-        content: 'انقطع التنفيذ قبل اكتمال هذه الأداة (إغلاق أو إيقاف). افحص الحالة الفعلية قبل المتابعة.',
+        content: 'انقطع التنفيذ قبل اكتمال هذه الأداة (إغلاق أو إيقاف)؛ الحالة الفعلية غير مؤكدة.',
         is_error: true
       })
   }
-  if (stubs.length) persistPush(s, [{ role: 'user', content: stubs }])
+  if (stubs.length) persistPush(s, [{ role: 'user', origin: 'tool', content: stubs }])
 }
 
 export function answerAsk(s: Session, askId: string, value: string) {

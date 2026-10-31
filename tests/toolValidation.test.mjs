@@ -24,8 +24,9 @@ const stub = (code) => ({ url: 'data:text/javascript,' + encodeURIComponent(code
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'electron') return stub('export default {}')
+    if (specifier === '../logger' || specifier === './logger') return stub('export const redact = (t) => t; export const log = { info() {}, warn() {}, error() {} }')
     if (specifier === '../store/db' || specifier === './db') return stub('export function db(){ throw new Error("db stub") }')
-    if (specifier === '../store/providers' || specifier === './providers') return stub('export function getSettings(){ return { workspaceRoot: process.cwd(), approvalMode: false, maxOutputTokens: 64000 } }')
+    if (specifier === '../store/providers' || specifier === './providers') return stub('export function getSettings(){ return { workspaceRoot: process.cwd(), maxOutputTokens: 64000 } }')
     let s = specifier
     if (s.startsWith('@shared/')) s = ROOT + '/src/shared/' + s.slice('@shared/'.length) + '.ts'
     else if (s.startsWith('.') && !/\.(ts|mjs|js|json|cjs)$/.test(s)) s = new URL(s + '.ts', context.parentURL).href
@@ -64,7 +65,7 @@ function ctx() {
     plan: () => [],
     setPlan() {},
     setPhase() {},
-    settings: () => ({ workspaceRoot: process.cwd(), approvalMode: false, maxOutputTokens: 64000 })
+    settings: () => ({ workspaceRoot: process.cwd(), maxOutputTokens: 64000 })
   }
 }
 
@@ -78,7 +79,7 @@ test('نداء بلا items: رسالة تسمّي الأداة والحقل ا�
   assert.match(msg, /- items: array/)
   // المثال الجاهز للنسخ — same shape the model must emit
   assert.match(msg, /\{"name":"todo_write","arguments":\{"items":\[\{"text":"<نص>","status":"pending"\}\]\}\}/)
-  assert.match(msg, /لا تُعد إرسال النداء نفسه/)
+  assert.match(msg, /لن يُنفَّذ/)
 })
 
 test('نداء ناقص بمفتاح واحد فقط (model emitted the tool name with empty arguments)', () => {
@@ -137,7 +138,7 @@ test('todo_write بنفس الخطة الحالية ⇒ رفض صريح بلا �
   const r = await todo.run({ items: plan }, c)
   assert.equal(r.isError, true)
   assert.match(r.content, /مطابقة للحالية/)
-  assert.match(r.content, /لا تُعِد كتابتها/)
+  assert.match(r.content, /بلا أي تغيير/)
 })
 
 test('todo_write بتغيير حقيقي (حالة أو نص) ⇒ يمرّ (الحارس لا يمنع التقدّم)', async () => {
@@ -157,4 +158,47 @@ test('todo_write بترتيب مختلف للبنود ⇒ تغيير (لا يُ�
   c.plan = () => plan
   const r = await todo.run({ items: [{ text: 'ب', status: 'pending' }, { text: 'أ', status: 'pending' }] }, c)
   assert.equal(r.isError, undefined)
+})
+
+/* ───────────── 5) التحقق من الأنواع والتعدادات والمفاتيح الزائدة ───────────── */
+
+test('قيمة enum خاطئة داخل عنصر متداخل ⇒ المسار الكامل للحقل في الرسالة', () => {
+  const msg = toolValidationError(todo, { items: [{ text: 'أ', status: 'bogus' }] })
+  assert.ok(msg)
+  assert.match(msg, /- items\[0\]\.status: القيمة "bogus" غير مسموحة/)
+  assert.match(msg, /المسموح: "pending" \| "doing" \| "done" \| "blocked"/)
+})
+
+test('حقل مطلوب ناقص داخل عنصر متداخل ⇒ يُسمّى بمساره', () => {
+  const msg = toolValidationError(todo, { items: [{ status: 'done' }] })
+  assert.ok(msg)
+  assert.match(msg, /- items\[0\]\.text: string/)
+})
+
+test('نوع خاطئ للحقل الجذري ⇒ يُذكر النوع المتوقع والمستلم مع مثال', () => {
+  const msg = toolValidationError(todo, { items: 'النصوص' })
+  assert.ok(msg)
+  assert.match(msg, /- items: يجب أن يكون array لا string، مثال: \[\{"text":"<نص>","status":"pending"\}\]/)
+})
+
+test('مفتاح غير معرّف بالمخطط ⇒ مرفوض باسمه (additionalProperties:false)', () => {
+  const msg = toolValidationError(todo, { items: [], extra: 1 })
+  assert.ok(msg)
+  assert.match(msg, /- extra: حقل غير معروف، المسموح: items/)
+})
+
+test('معطيات ليست كائناً ⇒ رفض صريح', () => {
+  const msg = toolValidationError(todo, 'items')
+  assert.ok(msg)
+  assert.match(msg, /يجب أن تكون كائن JSON لا string/)
+})
+
+test('رقم مرسل كنص رقمي يُقبل (توافق مع الجبر العددي داخل الأدوات)', async () => {
+  const { schema } = await import(ROOT + '/src/main/tools/types.ts')
+  const fake = { name: 't', schema: schema({ port: { type: 'number' } }, []) }
+  assert.equal(toolValidationError(fake, { port: 3000 }), null)
+  assert.equal(toolValidationError(fake, { port: '3000' }), null)
+  assert.match(toolValidationError(fake, { port: '  ' }), /يجب أن يكون number لا string/)
+  assert.ok(toolValidationError(fake, { port: 'abc' }))
+  assert.ok(toolValidationError(fake, { port: true }))
 })

@@ -1,6 +1,7 @@
 import { Brain, ChevronDown } from 'lucide-react'
 import { memo, useMemo, useState } from 'react'
 import type { ThinkingItem } from '@/lib/groups'
+import { useLang } from '@/lib/i18n'
 
 const ThinkPill = memo(function ThinkPill({
   item,
@@ -8,11 +9,11 @@ const ThinkPill = memo(function ThinkPill({
   onToggle
 }: {
   item: ThinkingItem
-  variant?: 'thread' | 'row'
   open?: boolean
   onToggle?: () => void
 }) {
   const [innerOpen, setInnerOpen] = useState(false)
+  const { lang } = useLang()
   const controlled = openProp !== undefined && onToggle !== undefined
   const open = controlled ? openProp : innerOpen
   const live = !!item.streaming
@@ -41,14 +42,14 @@ const ThinkPill = memo(function ThinkPill({
         aria-expanded={hasText ? open : undefined}
         aria-disabled={!hasText}
         aria-controls={hasText ? bodyId : undefined}
-        aria-label="تفكير النموذج"
+        aria-label={lang === 'ar' ? 'تفكير النموذج' : 'Model thinking'}
         data-open={open}
         className={`ev-row ev-tool group flex w-full items-center gap-2 r-2 px-2 py-1 text-start transition ${hasText ? 'cursor-pointer' : 'cursor-default'}`}
       >
         <span className={`ev-icon ${live ? 'text-brass-hi' : 'text-faint'}`}>
           <Brain size={15} strokeWidth={1.8} />
         </span>
-        <span className={`shrink-0 t-xs font-medium ${live ? 'stage-wave' : 'ev-label'}`}>{live ? 'يفكّر' : 'الاستدلال'}</span>
+        <span className={`shrink-0 t-xs font-medium ${live ? 'stage-wave' : 'ev-label'}`}>{live ? (lang === 'ar' ? 'يفكّر' : 'Thinking') : lang === 'ar' ? 'الاستدلال' : 'Reasoning'}</span>
         {!open && previewLine && (
           <span className="ev-arg min-w-0 truncate t-2xs" dir="auto">
             {previewLine}
@@ -65,7 +66,7 @@ const ThinkPill = memo(function ThinkPill({
         )}
       </button>
       {hasText && open && (
-        <div id={bodyId} role="region" aria-label="نصّ التفكير" dir="auto" className="ev-details max-h-64 overflow-auto rounded-lg border border-hair/50 bg-bg/60 px-3 py-2 t-xs leading-relaxed whitespace-pre-wrap text-mute">
+        <div id={bodyId} role="region" aria-label={lang === 'ar' ? 'نصّ التفكير' : 'Thinking text'} dir="auto" className="ev-details max-h-64 overflow-auto rounded-lg border border-hair/50 bg-bg/60 px-3 py-2 t-xs leading-relaxed whitespace-pre-wrap text-mute">
           {trimmed}
         </div>
       )}

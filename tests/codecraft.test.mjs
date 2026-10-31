@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CODECRAFT, CODECRAFT_BASE_URL, catalogIssues } from '../src/shared/catalogs.ts'
+import { CODECRAFT, CODECRAFT_BASE_URL } from '../src/shared/catalogs.ts'
+import { catalogIssues } from './helpers/catalogIssues.mjs'
 import { PRESETS } from '../src/shared/models.ts'
 
 const LIVE_IDS = [

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { isEnglish } from './lang'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
 type EffectiveTheme = 'dark' | 'light'
@@ -48,6 +49,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
 export function useTheme(): ThemeCtx {
   const v = useContext(Ctx)
-  if (!v) throw new Error('useTheme خارج ThemeProvider')
+  if (!v) throw new Error(isEnglish() ? 'useTheme outside ThemeProvider' : 'useTheme خارج ThemeProvider')
   return v
 }

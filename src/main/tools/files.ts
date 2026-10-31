@@ -2,9 +2,10 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, r
 import { dirname, extname, join, relative } from 'path'
 import { send } from '../bus'
 import { SKIP_DIRS, invalidateRepoMap, walkAsync } from '../workspace/projects'
-import { clip, resolvePath } from '../util'
+import { clip, resolvePath } from '../util/index'
 import { makeDiff } from '@shared/diff'
 import { IMAGE_EXT, imageDimensions } from './imageMeta'
+import { log } from '../logger'
 import { Tool, fail, ok, schema } from './types'
 
 const changed = () => {
@@ -28,7 +29,8 @@ function readForDiff(p: string): string | undefined {
     const st = statSync(p)
     if (!st.isFile() || st.size > DIFF_READ_LIMIT) return undefined
     return readFileSync(p, 'utf8')
-  } catch {
+  } catch (e) {
+    log.warn(`تعذّرت قراءة الملف للفروقات: ${p}`, String(e))
     return undefined
   }
 }
@@ -39,7 +41,7 @@ function isBinary(buf: Buffer): boolean {
   return false
 }
 
-export function globToRegex(glob: string): RegExp {
+function globToRegex(glob: string): RegExp {
   let re = ''
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i]
@@ -276,7 +278,9 @@ export const fileTools: Tool[] = [
               old_str: { type: 'string' },
               new_str: { type: 'string' },
               replace_all: { type: 'boolean' }
-            }
+            },
+            required: ['old_str', 'new_str'],
+            additionalProperties: false
           }
         }
       },
@@ -318,7 +322,6 @@ export const fileTools: Tool[] = [
     async run(i, ctx) {
       const p = resolvePath(ctx.cwd(), String(i.path))
       if (!existsSync(p)) return ok('غير موجود أصلاً.')
-      if (dirname(p) === p) return fail('مسار جذر؛ مرفوض.')
       const before = readForDiff(p)
       rmSync(p, { recursive: true, force: true })
       changed()
@@ -371,7 +374,9 @@ export const fileTools: Tool[] = [
       const out: string[] = [root]
       let n = 0
       const rec = (dir: string, depth: number, prefix: string) => {
-        const ents = readdirSync(dir, { withFileTypes: true }).sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
+        let ents: import('fs').Dirent[]
+        try { ents = readdirSync(dir, { withFileTypes: true }) } catch { return }
+        ents.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
         for (const e of ents) {
           if (++n > 400) return
           if (e.isDirectory()) {

@@ -1,7 +1,8 @@
 import { Activity, Bot, CheckCircle2, Circle, Crosshair, Hand, ListChecks, Minimize2, Pause, Play, ShieldAlert, Sparkles, Square } from 'lucide-react'
 import { useStore } from '@/lib/store'
+import { useLang } from '@/lib/i18n'
 import { confirmAction } from '../ConfirmDialog'
-import type { ComputerAgentStatus } from '@shared/types'
+import type { ComputerAgentStatus, Lang } from '@shared/types'
 
 function formatElapsed(ms: number): string {
   const totalSec = Math.max(0, Math.floor((ms || 0) / 1000))
@@ -10,34 +11,39 @@ function formatElapsed(ms: number): string {
   return `${mm}:${ss}`
 }
 
-function statusMeta(status: ComputerAgentStatus): { label: string; tone: 'brass' | 'jade' | 'coral' | 'mute' } {
+function statusMeta(status: ComputerAgentStatus, lang: Lang): { label: string; tone: 'brass' | 'jade' | 'coral' | 'mute' } {
+  const ar = lang === 'ar'
   switch (status) {
     case 'thinking':
-      return { label: 'يحلّل ويخطّط…', tone: 'brass' }
+      return { label: ar ? 'يحلّل ويخطّط…' : 'Analyzing & planning…', tone: 'brass' }
     case 'acting':
-      return { label: 'ينفّذ', tone: 'jade' }
+      return { label: ar ? 'ينفّذ' : 'Executing', tone: 'jade' }
     case 'waiting':
-      return { label: 'ينتظر تأكيدك', tone: 'brass' }
+      return { label: ar ? 'ينتظر تأكيدك' : 'Waiting for confirmation', tone: 'brass' }
     case 'paused':
-      return { label: 'متوقف مؤقتاً', tone: 'brass' }
+      return { label: ar ? 'متوقف مؤقتاً' : 'Paused', tone: 'brass' }
     case 'takeover':
-      return { label: 'الجهاز بين يديك', tone: 'brass' }
+      return { label: ar ? 'الجهاز بين يديك' : 'You have control', tone: 'brass' }
     case 'done':
-      return { label: 'مهمة منجزة', tone: 'jade' }
+      return { label: ar ? 'مهمة منجزة' : 'Task done', tone: 'jade' }
     case 'error':
-      return { label: 'خطأ في التنفيذ', tone: 'coral' }
+      return { label: ar ? 'خطأ في التنفيذ' : 'Execution error', tone: 'coral' }
     default:
-      return { label: 'جاهز للعمل', tone: 'mute' }
+      return { label: ar ? 'جاهز للعمل' : 'Ready', tone: 'mute' }
   }
 }
 
 export default function AgentConsole() {
+  const { lang } = useLang()
   const computer = useStore((s) => s.computer)
   const running = useStore((s) => s.running)
   const settings = useStore((s) => s.settings)
   const computerControl = useStore((s) => s.computerControl)
+  const sessionId = useStore((s) => s.sessionId)
 
-  const st = statusMeta(computer.status)
+  const st = statusMeta(computer.status, lang)
+  const ownedElsewhere = computer.ownerSessionId != null && computer.ownerSessionId !== sessionId
+  const controlsLocked = ownedElsewhere
   const modelId = settings?.defaultModel?.modelId ?? 'Vision Engine'
   const { stats, plan, cursor, lastActions } = computer
   const isPaused = computer.status === 'paused'
@@ -56,7 +62,7 @@ export default function AgentConsole() {
       : computer.status === 'error'
         ? 'var(--color-coral)'
         : computer.status === 'paused' || computer.status === 'takeover'
-          ? '#f59e0b'
+          ? 'var(--color-brass)'
           : computer.status === 'idle'
             ? 'var(--color-faint)'
             : 'var(--ai-c1)'
@@ -67,9 +73,9 @@ export default function AgentConsole() {
   const handleStop = async () => {
     if (!isActive) return
     const ok = await confirmAction({
-      title: 'إيقاف إيجنت الكمبيوتر',
-      message: 'سيتم إيقاف جلسة التحكم الحالية بسطح المكتب فوراً وإلغاء أي إجراء قيد التنفيذ.',
-      confirmLabel: 'إيقاف فوري',
+      title: lang === 'ar' ? 'إيقاف إيجنت الكمبيوتر' : 'Stop computer agent',
+      message: lang === 'ar' ? 'سيتم إيقاف جلسة التحكم الحالية بسطح المكتب فوراً وإلغاء أي إجراء قيد التنفيذ.' : 'The current desktop control session will stop immediately and any running action will be cancelled.',
+      confirmLabel: lang === 'ar' ? 'إيقاف فوري' : 'Stop now',
       tone: 'coral'
     })
     if (!ok) return
@@ -77,15 +83,15 @@ export default function AgentConsole() {
   }
 
   const metrics: [string, number | string][] = [
-    ['النقرات', stats.clicks],
-    ['الأحرف', stats.chars],
-    ['اللقطات', stats.screenshots],
-    ['الخطوات', stats.steps],
-    ['الزمن', formatElapsed(stats.elapsedMs)]
+    [lang === 'ar' ? 'النقرات' : 'Clicks', stats.clicks],
+    [lang === 'ar' ? 'الأحرف' : 'Chars', stats.chars],
+    [lang === 'ar' ? 'اللقطات' : 'Shots', stats.screenshots],
+    [lang === 'ar' ? 'الخطوات' : 'Steps', stats.steps],
+    [lang === 'ar' ? 'الزمن' : 'Time', formatElapsed(stats.elapsedMs)]
   ]
 
   return (
-    <div dir="rtl" className="grid-bg flex h-full min-h-0 flex-col overflow-auto">
+    <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="grid-bg flex h-full min-h-0 flex-col overflow-auto">
       <div className="ai-hairline shrink-0" aria-hidden="true" />
 
       <div className="mx-auto flex w-full max-w-[760px] flex-col gap-3 p-4">
@@ -95,7 +101,7 @@ export default function AgentConsole() {
               <Bot size={17} />
             </span>
             <div className="min-w-0">
-              <strong className="t-sm font-bold text-ink">إيجنت الكمبيوتر</strong>
+              <strong className="t-sm font-bold text-ink">{lang === 'ar' ? 'إيجنت الكمبيوتر' : 'Computer agent'}</strong>
               <div className="mt-0.5 flex flex-wrap items-center gap-2 t-2xs text-faint">
                 <span className="mono text-mute">{modelId}</span>
                 <span>·</span>
@@ -114,24 +120,27 @@ export default function AgentConsole() {
             </div>
           </div>
 
-          <span className="badge shrink-0 px-2.5 py-1" data-tone={st.tone === 'mute' ? undefined : st.tone}>
-            <span
-              className={`size-2 rounded-full ${
-                isActive && !isPaused && !isTakeover && computer.status !== 'done' && computer.status !== 'error'
-                  ? 'animate-pulse'
-                  : ''
-              }`}
-              style={{ background: dotColor, boxShadow: `0 0 8px ${dotColor}` }}
-            />
-            <span>{st.label}</span>
-          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            {ownedElsewhere && <span className="badge px-2.5 py-1" data-tone="sky">{lang === 'ar' ? 'مملوك لجلسة أخرى' : 'Owned by another session'}</span>}
+            <span className="badge px-2.5 py-1" data-tone={st.tone === 'mute' ? undefined : st.tone}>
+              <span
+                className={`size-2 rounded-full ${
+                  isActive && !isPaused && !isTakeover && computer.status !== 'done' && computer.status !== 'error'
+                    ? 'animate-pulse'
+                    : ''
+                }`}
+                style={{ background: dotColor, boxShadow: `0 0 8px ${dotColor}` }}
+              />
+              <span>{st.label}</span>
+            </span>
+          </div>
         </header>
 
         {computer.thought && (
           <div key={computer.thought} className="ai-msg geo-corners rise flex items-start gap-3 px-4 py-3">
             <div className="mt-0.5 flex shrink-0 items-center gap-1.5" style={{ color: 'var(--ai-c1)' }}>
               <Sparkles size={13} />
-              <span className="t-xs font-bold">الآن</span>
+              <span className="t-xs font-bold">{lang === 'ar' ? 'الآن' : 'Now'}</span>
             </div>
             <p className="min-w-0 flex-1 t-xs leading-relaxed text-ink/95" style={{ unicodeBidi: 'plaintext' }}>
               {computer.thought}
@@ -144,7 +153,7 @@ export default function AgentConsole() {
             <div className="mb-2 flex items-center justify-between t-2xs">
               <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
                 <Crosshair size={12} style={{ color: 'var(--ai-c1)' }} />
-                <span>الرادار المكاني 1:1</span>
+                <span>{lang === 'ar' ? 'الرادار المكاني' : 'Spatial radar'}</span>
               </span>
               <span className="mono text-[10px]" style={{ color: 'var(--ai-c1)' }}>
                 {cursor.x}, {cursor.y}
@@ -158,8 +167,8 @@ export default function AgentConsole() {
                     <path d="M 32 0 L 0 0 0 30" className="radar-grid" fill="none" strokeWidth="0.7" />
                   </pattern>
                   <radialGradient id="ntCursorGlow" cx="50%" cy="50%" r="50%">
-                    <stop offset="0%" stopColor="rgba(86,182,194,0.35)" />
-                    <stop offset="100%" stopColor="rgba(86,182,194,0)" />
+                    <stop offset="0%" stopColor="var(--ai-c1)" stopOpacity="0.35" />
+                    <stop offset="100%" stopColor="var(--ai-c1)" stopOpacity="0" />
                   </radialGradient>
                 </defs>
                 <rect width="320" height="180" fill="url(#ntGeoGrid)" />
@@ -170,12 +179,12 @@ export default function AgentConsole() {
                 <line x1={0} y1={ny * 180} x2={320} y2={ny * 180} className="radar-beam" strokeWidth="0.9" strokeDasharray="2 2" />
 
                 <circle cx={nx * 320} cy={ny * 180} r="18" fill="url(#ntCursorGlow)" />
-                <circle cx={nx * 320} cy={ny * 180} r="6.5" fill="none" stroke="#56b6c2" strokeWidth="1.3" />
-                <circle cx={nx * 320} cy={ny * 180} r="2.2" fill="#ff385c" />
+                <circle cx={nx * 320} cy={ny * 180} r="6.5" fill="none" stroke="var(--ai-c1)" strokeWidth="1.3" />
+                <circle cx={nx * 320} cy={ny * 180} r="2.2" fill="var(--color-coral)" />
               </svg>
 
               <div className="pointer-events-none absolute inset-x-2 bottom-1.5 flex items-center justify-between text-[9px] text-mute mono">
-                <span>UIA + 1:1 PIXEL</span>
+                <span>UIA + PIXEL</span>
                 <span>
                   {computer.screenWidth}×{computer.screenHeight}
                 </span>
@@ -195,19 +204,19 @@ export default function AgentConsole() {
 
             <div className="flex flex-wrap items-center gap-2">
               {isPaused ? (
-                <button className="btn !py-1.5 !px-3 t-xs" onClick={() => void computerControl('resume')} title="استئناف عمل الإيجنت">
+                <button className="btn !py-1.5 !px-3 t-xs" disabled={controlsLocked} onClick={() => void computerControl('resume')} title={lang === 'ar' ? 'استئناف عمل الإيجنت' : 'Resume the agent'}>
                   <Play size={13} />
-                  <span>استئناف</span>
+                  <span>{lang === 'ar' ? 'استئناف' : 'Resume'}</span>
                 </button>
               ) : (
                 <button
                   className="btn !py-1.5 !px-3 t-xs"
-                  disabled={!isActive || isTakeover}
+                  disabled={!isActive || isTakeover || controlsLocked}
                   onClick={() => void computerControl('pause')}
-                  title="إيقاف الإيجنت مؤقتاً"
+                  title={lang === 'ar' ? 'إيقاف الإيجنت مؤقتاً' : 'Pause the agent'}
                 >
                   <Pause size={13} />
-                  <span>إيقاف مؤقت</span>
+                  <span>{lang === 'ar' ? 'إيقاف مؤقت' : 'Pause'}</span>
                 </button>
               )}
 
@@ -219,11 +228,12 @@ export default function AgentConsole() {
                     borderColor: 'color-mix(in srgb, var(--color-jade) 50%, transparent)',
                     color: 'var(--color-jade)'
                   }}
+                  disabled={controlsLocked}
                   onClick={() => void computerControl('return')}
-                  title="إعادة التحكم للإيجنت ليفحص الشاشة ويكمل المهمة"
+                  title={lang === 'ar' ? 'إعادة التحكم للإيجنت ليفحص الشاشة ويكمل المهمة' : 'Return control to the agent so it can scan the screen and continue'}
                 >
                   <Bot size={14} />
-                  <span>أعد الإيجنت</span>
+                  <span>{lang === 'ar' ? 'أعد الإيجنت' : 'Return agent'}</span>
                 </button>
               ) : (
                 <button
@@ -233,33 +243,35 @@ export default function AgentConsole() {
                     borderColor: 'color-mix(in srgb, var(--ai-c1) 45%, transparent)',
                     color: 'var(--ai-c1)'
                   }}
+                  disabled={controlsLocked}
                   onClick={() => void computerControl('takeover')}
-                  title="استلم التحكم بالماوس والكيبورد بنفسك فوراً"
+                  title={lang === 'ar' ? 'استلم التحكم بالماوس والكيبورد بنفسك فوراً' : 'Take over mouse and keyboard yourself right now'}
                 >
                   <Hand size={13} />
-                  <span>استلم أنا</span>
+                  <span>{lang === 'ar' ? 'استلم أنا' : 'Take over'}</span>
                 </button>
               )}
 
               <button
                 className="btn !py-1.5 !px-3 t-xs"
+                disabled={controlsLocked}
                 onClick={() => void computerControl('minimize_studio')}
-                title="تصغير البرنامج ومتابعة الإيجنت عبر الشريط العائم"
+                title={lang === 'ar' ? 'تصغير البرنامج ومتابعة الإيجنت عبر الشريط العائم' : 'Minimize the app and follow the agent via the floating bar'}
               >
                 <Minimize2 size={13} />
-                <span>تصغير</span>
+                <span>{lang === 'ar' ? 'تصغير' : 'Minimize'}</span>
               </button>
 
               <span className="flex-1" />
 
               <button
                 className="btn btn-danger !py-1.5 !px-3.5 t-xs font-bold"
-                disabled={!isActive}
+                disabled={!isActive || controlsLocked}
                 onClick={() => void handleStop()}
-                title="إيقاف فوري لجلسة التحكم"
+                title={lang === 'ar' ? 'إيقاف فوري لجلسة التحكم' : 'Immediately stop the control session'}
               >
                 <Square size={12} />
-                <span>إيقاف</span>
+                <span>{lang === 'ar' ? 'إيقاف' : 'Stop'}</span>
               </button>
             </div>
           </div>
@@ -276,7 +288,7 @@ export default function AgentConsole() {
           >
             <ShieldAlert size={16} className="mt-0.5 shrink-0" />
             <p>
-              {computer.stuck.kind} تكررت {computer.stuck.repeats} مرات بلا تغيير في الشاشة.
+              {lang === 'ar' ? `${computer.stuck.kind} تكررت ${computer.stuck.repeats} مرات بلا تغيير في الشاشة.` : `${computer.stuck.kind} repeated ${computer.stuck.repeats} times with no screen change.`}
             </p>
           </div>
         )}
@@ -286,7 +298,7 @@ export default function AgentConsole() {
             <div className="mb-2 flex items-center justify-between t-2xs text-mute">
               <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
                 <ListChecks size={13} style={{ color: 'var(--ai-c2)' }} />
-                <span>خطة المهمة</span>
+                <span>{lang === 'ar' ? 'خطة المهمة' : 'Task plan'}</span>
               </span>
               <span className="mono">
                 {plan.filter((p) => p.state === 'done').length}/{plan.length}
@@ -324,7 +336,7 @@ export default function AgentConsole() {
             <div className="mb-2 flex items-center justify-between t-2xs text-mute">
               <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
                 <Activity size={13} style={{ color: 'var(--ai-c1)' }} />
-                <span>سجل العمليات</span>
+                <span>{lang === 'ar' ? 'سجل العمليات' : 'Action log'}</span>
               </span>
               <span className="mono text-[10px] text-faint">{lastActions.length}</span>
             </div>
@@ -354,7 +366,7 @@ export default function AgentConsole() {
                     {act.ms != null && <span className="text-faint">{act.ms}ms</span>}
                     {act.changedScreen !== undefined && (
                       <span className={act.changedScreen ? 'text-jade' : 'text-faint'}>
-                        {act.changedScreen ? 'تغيّر مرئي' : 'ثابت'}
+                        {act.changedScreen ? (lang === 'ar' ? 'تغيّر مرئي' : 'Changed') : lang === 'ar' ? 'ثابت' : 'Same'}
                       </span>
                     )}
                   </div>

@@ -1,24 +1,26 @@
-import { BrowserWindow, app, desktopCapturer, session as electronSession, shell } from 'electron'
+import { BrowserWindow, app, desktopCapturer, session as electronSession } from 'electron'
 import { join } from 'path'
 import { flushAll, getWindow, send, setWindow } from './bus'
 import { ensureFingerprint } from './env/fingerprint'
 import { registerIpc } from './ipc'
-import { log } from './logger'
-import { preview } from './preview'
+import { initLogger, log } from './logger'
+import { preview } from './preview/index'
 import { desktopController } from './desktop/controller'
 import { floatingHud } from './desktop/floatingHud'
 import { flushPreviewCookies } from './preview/logins'
 import { flushOnQuit } from './store/db'
-import { syncOpencodeCatalog, refreshProviderCatalogs, warmSecrets } from './store/providers'
+import { getSettings, syncOpencodeCatalog, refreshProviderCatalogs, warmSecrets } from './store/providers'
 import { allLive } from './agent/session'
 import { processes } from './tools/processes'
 import { ensureRoot } from './workspace/projects'
+import { openExternalUrl } from './util/openExternal'
 
 app.commandLine.appendSwitch('force-ui-direction', 'ltr')
 
 const RTL_LOCALE = /^(ar|he|fa|ur|yi|dv|ps|sd|ug|ckb)\b/i
 
-if (!app.requestSingleInstanceLock()) app.quit()
+const singleInstance = app.requestSingleInstanceLock()
+if (!singleInstance) app.quit()
 
 let winRef: BrowserWindow | null = null
 
@@ -41,14 +43,12 @@ function applyZoom(intent: number) {
   win.webContents.setZoomLevel(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, level)))
 }
 
-function watchZoomShortcuts() {
-  app.on('web-contents-created', (_e, contents) => {
-    contents.on('before-input-event', (event, input) => {
-      const intent = zoomIntent(input)
-      if (intent === null) return
-      event.preventDefault()
-      applyZoom(intent)
-    })
+function watchZoomShortcuts(win: BrowserWindow) {
+  win.webContents.on('before-input-event', (event, input) => {
+    const intent = zoomIntent(input)
+    if (intent === null) return
+    event.preventDefault()
+    applyZoom(intent)
   })
 }
 
@@ -58,7 +58,7 @@ function createWindow() {
     height: 920,
     minWidth: 1040,
     minHeight: 640,
-    backgroundColor: '#070a11',
+    backgroundColor: '#1d1d1d',
     title: 'NT Studio',
     icon: join(app.getAppPath(), 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     show: false,
@@ -73,6 +73,7 @@ function createWindow() {
   setWindow(win)
   winRef = win
   preview.attach(win)
+  watchZoomShortcuts(win)
   win.once('ready-to-show', () => win.show())
   const broadcastMax = (v: boolean) => send('window:state', { maximized: v })
   win.on('maximize', () => broadcastMax(true))
@@ -85,17 +86,17 @@ function createWindow() {
   })
   win.on('restore', () => {
     desktopController.state.studioMinimized = false
-    if (desktopController.state.status === 'idle' || desktopController.state.status === 'done' || desktopController.state.status === 'error') {
-      floatingHud.hide()
-    }
+    floatingHud.hide()
     desktopController.broadcast()
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url).catch(() => {})
+    void openExternalUrl(url)
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith(process.env['ELECTRON_RENDERER_URL'] ?? 'file://')) e.preventDefault()
+    const devUrl = process.env['ELECTRON_RENDERER_URL']
+    const allowed = devUrl ? url.startsWith(devUrl) : url === win.webContents.getURL()
+    if (!allowed) e.preventDefault()
   })
   win.on('closed', () => {
     if (getWindow() === win) setWindow(null)
@@ -107,6 +108,8 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  if (!singleInstance) return
+  initLogger(app.getPath('userData'), app.isPackaged)
   try {
     electronSession.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
       desktopCapturer
@@ -125,10 +128,10 @@ app.whenReady().then(() => {
     log.info(`لغة النظام RTL (${app.getLocale()}): فُرض اتجاه الواجهة LTR لمنع عكس موضع المعاينة`)
   }
   registerIpc()
-  watchZoomShortcuts()
+  try { floatingHud.setLanguage(getSettings().language) } catch (e) { log.warn('تعذّر قراءة لغة الواجهة', String(e)) }
   try { ensureRoot() } catch (e) { log.error('تعذّر إنشاء مساحة العمل', String(e)) }
   try { syncOpencodeCatalog() } catch (e) { log.warn('تعذّر تحديث كتالوج OpenCode Go', String(e)) }
-  warmSecrets()
+  try { warmSecrets() } catch (e) { log.warn('تعذّر تهيئة المفاتيح', String(e)) }
   createWindow()
   void refreshProviderCatalogs()
     .then((changed) => { if (changed) send('providers:changed', null) })
@@ -162,9 +165,7 @@ app.on('before-quit', (e) => {
   e.preventDefault()
   quitFlushed = true
   void (async () => {
-    try {
-      await flushPreviewCookies()
-    } catch {}
+    await Promise.allSettled([flushPreviewCookies().catch(() => {})])
     app.quit()
   })()
 })

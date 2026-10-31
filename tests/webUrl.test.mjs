@@ -52,6 +52,10 @@ test('نص فارغ → خطأ (لا بحث فارغ)', () => {
   assert.throws(() => normalizeWebTarget('   '), /فارغة/)
 })
 
+test('رابط http مشوّه → خطأ صريح لا بحث صامت', () => {
+  assert.throws(() => normalizeWebTarget('https://'), /غير صالح/)
+})
+
 test('file: مرفوض', () => {
   assert.throws(() => normalizeWebTarget('file:///etc/passwd'), /مرفوض/)
 })

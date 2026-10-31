@@ -19,7 +19,8 @@ const api: NtApi = {
   skills: {
     list: () => inv('skills:list'),
     save: (i) => inv('skills:save', i),
-    remove: (id) => inv('skills:remove', id)
+    remove: (id) => inv('skills:remove', id),
+    import: () => inv('skills:import')
   },
   projects: {
     list: () => inv('projects:list'),
@@ -60,8 +61,7 @@ const api: NtApi = {
   },
   computer: {
     state: () => inv('computer:state'),
-    control: (action, sessionId) => inv('computer:control', action, sessionId),
-    screenshot: () => inv('computer:screenshot')
+    control: (action, sessionId) => inv('computer:control', action, sessionId)
   },
   window: {
     minimize: () => inv('window:minimize'),

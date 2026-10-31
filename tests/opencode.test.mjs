@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { newResponsesState, reduceResponses } from '../src/main/providers/responsesParse.ts'
-import { OPENCODE_GO, OPENCODE_GO_BASE_URL, catalogIssues } from '../src/shared/catalogs.ts'
+import { OPENCODE_GO, OPENCODE_GO_BASE_URL } from '../src/shared/catalogs.ts'
+import { catalogIssues } from './helpers/catalogIssues.mjs'
 
 const feed = (events) => {
   const st = newResponsesState()
@@ -157,6 +158,15 @@ test('Responses: نداء أداة عبر added + deltas + done', () => {
   assert.equal(calls[0].name, 'read_file')
   assert.equal(calls[0].args, '{"path":"a.ts"}')
   assert.equal(st.done, true)
+})
+
+test('Responses: done بمعطيات فارغة لا يمحو deltas المتراكمة', () => {
+  const { st } = feed([
+    { type: 'response.output_item.added', output_index: 0, item: { type: 'function_call', call_id: 'call_2', name: 'read_file', arguments: '' } },
+    { type: 'response.function_call_arguments.delta', output_index: 0, delta: '{"path":"a.ts"}' },
+    { type: 'response.output_item.done', output_index: 0, item: { type: 'function_call', call_id: 'call_2', name: 'read_file', arguments: '' } }
+  ])
+  assert.equal([...st.calls.values()][0].args, '{"path":"a.ts"}')
 })
 
 test('Responses: احتياط من response.output عندما لا تصل deltas', () => {

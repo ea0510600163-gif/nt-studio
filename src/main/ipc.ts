@@ -1,22 +1,26 @@
 import { dialog, ipcMain, shell } from 'electron'
 import { existsSync, readFileSync, readdirSync, statSync } from 'fs'
 import { basename, extname, isAbsolute, join, relative, resolve } from 'path'
-import type { Bounds, ComputerControlAction, DeviceKind, FileNode, ImageAttachment, LoadedSession, ModelRef, PickedFile, PickedFolder, ProviderInput, SessionMode } from '@shared/types'
+import type { Bounds, ComputerControlAction, DeviceKind, FileNode, ImageAttachment, LoadedSession, ModelRef, PickedFile, PickedFolder, ProviderInput, SessionMode, SkillInfo } from '@shared/types'
 import { validateImages } from '@shared/images'
 import { answerAsk, runAgent } from './agent/loop'
+import { DEFAULT_SETTINGS } from './config'
+import { toChatItems } from './agent/chatItems'
 import { lastUserRequest } from './agent/context'
-import { AGENT_CORE, CORE } from './agent/prompt'
-import { Session, allLive, createSession, deleteAllSessions, deleteSessionsForProject, getSession, latestSessionForProject, listSessions, openOrCreate, pruneEmptySessions, toChatItems } from './agent/session'
-import { deleteSkill, listSkills, saveSkill } from './agent/skills'
+import { AGENT_CORE } from './agent/agentPrompt'
+import { CORE } from './agent/prompt'
+import { Session, allLive, createSession, deleteAllSessions, deleteSessionsForProject, getSession, latestSessionForProject, listSessions, openOrCreate, pruneEmptySessions } from './agent/session'
+import { deleteSkill, importSkillFile, listSkills, saveSkill } from './agent/skills'
 import { callLlm, fetchModelList } from './providers/llm'
-import { preview } from './preview'
+import { preview } from './preview/index'
 import { desktopController } from './desktop/controller'
+import { floatingHud } from './desktop/floatingHud'
 import { db } from './store/db'
 import { getKey, getProvider, getSettings, listProviders, removeProvider, resolveModel, saveProvider, setSettings } from './store/providers'
 import { processes } from './tools/processes'
 import { answerApproval } from './tools/permission'
 import { skillsDir } from './tools/skills'
-import { errMsg } from './util'
+import { errMsg, underDir } from './util/index'
 import { log } from './logger'
 import { SKIP_DIRS, deleteProject, getProject, importProject, listProjects, undoLast } from './workspace/projects'
 import { getWindow, send } from './bus'
@@ -97,11 +101,15 @@ export function registerIpc() {
   })
 
   h('settings:get', () => getSettings())
-  h('settings:set', (_e, patch) => setSettings(patch))
-  h('settings:defaults', () => ({ studioPrompt: CORE, agentPrompt: AGENT_CORE }))
+  h('settings:set', (_e, patch) => {
+    const next = setSettings(patch)
+    if (patch && 'language' in patch) floatingHud.setLanguage(next.language)
+    return next
+  })
+  h('settings:defaults', () => ({ studioPrompt: CORE, agentPrompt: AGENT_CORE, workspaceRoot: DEFAULT_SETTINGS().workspaceRoot }))
 
   h('skills:list', () => listSkills(skillsDir()))
-  h('skills:save', (_e, input: { id: string; label: string; description: string; content: string }) => {
+  h('skills:save', (_e, input: { id: string; label: string; labelAr?: string; description: string; descriptionAr?: string; content: string }) => {
     const saved = saveSkill(skillsDir(), input)
     send('skills:changed', null)
     return saved
@@ -109,6 +117,29 @@ export function registerIpc() {
   h('skills:remove', (_e, id: string) => {
     deleteSkill(skillsDir(), id)
     send('skills:changed', null)
+  })
+  h('skills:import', async (): Promise<{ imported: SkillInfo[]; failed: string[] }> => {
+    const w = own()
+    if (!w) return { imported: [], failed: [] }
+    const res = await dialog.showOpenDialog(w, {
+      title: 'اختر ملفات مهارات (Markdown)',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Skill markdown', extensions: ['md', 'markdown', 'txt'] }]
+    })
+    if (res.canceled || !res.filePaths.length) return { imported: [], failed: [] }
+    const dir = skillsDir()
+    const imported: SkillInfo[] = []
+    const failed: string[] = []
+    for (const p of res.filePaths.slice(0, 20)) {
+      try {
+        imported.push(importSkillFile(dir, p))
+      } catch (e) {
+        failed.push(basename(p))
+        log.warn(`تعذّر استيراد ملف المهارة ${p}`, errMsg(e))
+      }
+    }
+    if (imported.length) send('skills:changed', null)
+    return { imported, failed }
   })
 
   h('projects:list', () => listProjects().map((p) => ({ ...p, sessionId: latestSessionForProject(p.id)?.id ?? null })))
@@ -139,7 +170,7 @@ export function registerIpc() {
   })
   h('projects:undo', async (_e, projectId: string) => {
     const p = getProject(projectId)
-    return p ? undoLast(p.dir) : 'مشروع غير موجود'
+    return p ? (await undoLast(p.dir)).text : 'مشروع غير موجود'
   })
   h('projects:reveal', (_e, projectId: string) => {
     const p = getProject(projectId)
@@ -275,12 +306,8 @@ export function registerIpc() {
     }
   })
 
-  h('computer:state', () => desktopController.state)
+  h('computer:state', () => desktopController.snapshot())
   h('computer:control', (_e, action: ComputerControlAction, sessionId?: string) => desktopController.control(action, sessionId))
-  h('computer:screenshot', async () => {
-    const s = await desktopController.screenshot(false)
-    return { dataUrl: `data:${s.mediaType};base64,${s.data}`, width: s.width, height: s.height }
-  })
 
   h('window:minimize', () => own()?.minimize())
   h('window:toggleMaximize', () => {
@@ -301,6 +328,7 @@ export function registerIpc() {
     const s = need(id)
     const base = s.project?.dir ?? getSettings().workspaceRoot
     const full = isAbsolute(path) ? resolve(path) : join(base, path)
+    if (!underDir(base, full)) throw new Error('المسار خارج مساحة المشروع')
     if (!existsSync(full)) throw new Error('الملف غير موجود')
     const st = statSync(full)
     if (st.size > 1_500_000) return `(ملف كبير: ${(st.size / 1024).toFixed(0)}KB)`

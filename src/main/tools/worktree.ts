@@ -1,5 +1,5 @@
 import { createWorktree, listWorktrees, removeWorktree } from '../workspace/projects'
-import { Tool, ok, schema } from './types'
+import { Tool, gitResult, schema } from './types'
 
 export const worktreeTools: Tool[] = [
   {
@@ -8,7 +8,7 @@ export const worktreeTools: Tool[] = [
     schema: schema({ branch: { type: 'string', description: 'Branch name (kebab-case)' } }, ['branch']),
     async run(i, ctx) {
       const dir = ctx.project()?.dir ?? ctx.cwd()
-      return ok(await createWorktree(dir, String(i.branch)))
+      return gitResult(await createWorktree(dir, String(i.branch)))
     }
   },
   {
@@ -18,7 +18,7 @@ export const worktreeTools: Tool[] = [
     schema: schema({}),
     async run(_i, ctx) {
       const dir = ctx.project()?.dir ?? ctx.cwd()
-      return ok(await listWorktrees(dir))
+      return gitResult(await listWorktrees(dir))
     }
   },
   {
@@ -27,7 +27,7 @@ export const worktreeTools: Tool[] = [
     schema: schema({ path: { type: 'string', description: 'Worktree directory path' } }, ['path']),
     async run(i, ctx) {
       const dir = ctx.project()?.dir ?? ctx.cwd()
-      return ok(await removeWorktree(dir, String(i.path)))
+      return gitResult(await removeWorktree(dir, String(i.path)))
     }
   }
 ]

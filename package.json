@@ -2,7 +2,7 @@
   "name": "nt-studio",
   "productName": "NT Studio",
   "version": "1.0.0",
-  "description": "بيئة عمل شخصية لنموذج ذكاء اصطناعي على سطح المكتب: ملفات وتنفيذ ومتصفح وتحكم كامل بالكمبيوتر",
+  "description": "بيئة عمل مكتبية عامة لنموذج ذكاء اصطناعي: ملفات وتنفيذ ومتصفح وتحكم كامل بالكمبيوتر",
   "main": "./out/main/index.js",
   "author": "NT",
   "license": "UNLICENSED",
@@ -11,18 +11,14 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
-    "test": "node --test \"tests/*.test.mjs\"",
+    "test": "node --import ./tests/register-hooks.mjs --test \"tests/*.test.mjs\"",
     "verify:agent-fixes": "node scripts/verify-agent-fixes.mjs",
-    "memory": "node --no-warnings --experimental-transform-types scripts/seed-memory.mjs",
-    "memory:write": "node --no-warnings --experimental-transform-types scripts/seed-memory.mjs --write",
     "test:opencode": "node --test tests/opencode.test.mjs",
     "dist": "electron-vite build && electron-builder --win",
-    "run:latest": "powershell -ExecutionPolicy Bypass -File ./Run-Latest.ps1",
-    "postinstall": "node node_modules/electron/install.js && (electron-builder install-app-deps || exit 0)"
+    "postinstall": "electron-builder install-app-deps || exit 0"
   },
   "optionalDependencies": {
-    "better-sqlite3": "^13.0.3",
-    "node-pty": "^1.1.0"
+    "better-sqlite3": "^13.0.3"
   },
   "devDependencies": {
     "@fontsource/ibm-plex-sans-arabic": "^5.2.0",
