@@ -48,8 +48,9 @@ src/shared/              عقود مشتركة بين العمليتين
   modelMeta.ts             استخراج القدرات من بيانات المزوّدين
   catalogs.ts              كتالوجات OpenCode Go وCodeCraft
   images.ts diff.ts        تحقق المرفقات وحساب الفروق
+  trusted.ts               تمييز الصفحات المحلية (file/loopback/LAN) عن الويب العام
 
-src/preload/index.ts     جسر contextBridge فقط، بلا منطق
+src/preload/index.ts     جسر contextBridge يُعرض للصفحات المحلية فقط (الاستوديو والمعاينة)
 
 src/main/
   index.ts                 الإقلاع والنافذة ودورة الخروج

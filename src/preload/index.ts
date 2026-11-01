@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { EVENT_CHANNELS, type EventChannel, type NtApi } from '../shared/ipc'
+import { isLocalUrl } from '../shared/trusted'
 
 const inv = (ch: string, ...a: unknown[]) => ipcRenderer.invoke(ch, ...a)
 
@@ -89,4 +90,5 @@ const api: NtApi = {
   }
 }
 
-contextBridge.exposeInMainWorld('nt', api)
+const pageUrl = (globalThis as { location?: { href?: string } }).location?.href ?? ''
+if (isLocalUrl(pageUrl)) contextBridge.exposeInMainWorld('nt', api)

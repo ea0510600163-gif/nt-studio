@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'fs'
 import { basename, extname, isAbsolute, join, relative, resolve } from 'path'
 import type { Bounds, ComputerControlAction, DeviceKind, FileNode, ImageAttachment, LoadedSession, ModelRef, PickedFile, PickedFolder, ProviderInput, SessionMode, SkillInfo } from '@shared/types'
 import { validateImages } from '@shared/images'
+import { isLocalUrl } from '@shared/trusted'
 import { answerAsk, runAgent } from './agent/loop'
 import { DEFAULT_SETTINGS } from './config'
 import { toChatItems } from './agent/chatItems'
@@ -37,10 +38,13 @@ function loaded(s: Session): LoadedSession {
   return { session: s.info(), project: s.project, items: toChatItems(s.messages), plan: s.plan, needsResume: s.resumable && !s.running }
 }
 
-function need(id: string): Session {
+function sessionFor(e: Electron.IpcMainInvokeEvent, id: string): Session {
   const s = getSession(id)
-  if (!s) throw new Error('الجلسة غير موجودة')
-  return s
+  if (s) return s
+  const owner = preview.hosts(e.sender) ? preview.sessionId : null
+  const fallback = owner ? getSession(owner) : undefined
+  if (fallback) return fallback
+  throw new Error('الجلسة غير موجودة')
 }
 
 function tree(dir: string, root: string, depth: number, counter: { n: number }): FileNode[] {
@@ -60,11 +64,22 @@ function tree(dir: string, root: string, depth: number, counter: { n: number }):
 
 export function registerIpc() {
   const own = () => getWindow()
-  const h = (channel: string, fn: (...a: any[]) => unknown) => {
+  const fromStudio = (e: Electron.IpcMainInvokeEvent): boolean => {
+    const w = own()
+    return !!w && !w.isDestroyed() && e.sender === w.webContents
+  }
+  const fromPane = (e: Electron.IpcMainInvokeEvent): boolean => {
+    if (!preview.hosts(e.sender)) return false
+    try {
+      return isLocalUrl(e.senderFrame?.url ?? '')
+    } catch {
+      return false
+    }
+  }
+  const h = (channel: string, fn: (...a: any[]) => unknown, studioOnly = false) => {
     if (ipcMain.listenerCount(channel)) throw new Error(`القناة مسجَّلة مسبقاً: ${channel}`)
     ipcMain.handle(channel, (e, ...args) => {
-      const w = own()
-      if (!w || w.isDestroyed() || e.sender !== w.webContents) throw new Error('مصدر غير موثوق')
+      if (!fromStudio(e) && (studioOnly || !fromPane(e))) throw new Error('مصدر غير موثوق')
       return fn(e, ...args)
     })
   }
@@ -209,12 +224,12 @@ export function registerIpc() {
     pruneEmptySessions()
     return loaded(openOrCreate(mode ?? 'studio'))
   })
-  h('sessions:load', (_e, id: string) => loaded(need(id)))
+  h('sessions:load', (e, id: string) => loaded(sessionFor(e, id)))
   h('sessions:list', () => listSessions())
   h('sessions:deleteAll', () => deleteAllSessions())
 
-  h('agent:send', (_e, id: string, text: string, model?: ModelRef, images?: ImageAttachment[]) => {
-    const s = need(id)
+  h('agent:send', (e, id: string, text: string, model?: ModelRef, images?: ImageAttachment[]) => {
+    const s = sessionFor(e, id)
     const safe = validateImages(images ?? [])
     if (safe.error) throw new Error(safe.error)
     if (s.running) s.pending.push({ text, images: safe.ok })
@@ -228,8 +243,8 @@ export function registerIpc() {
         send('agent:event', { t: 'run_end', sessionId: s.id, reason: 'error' })
       })
   })
-  h('agent:regenerate', (_e, id: string, model?: ModelRef) => {
-    const s = need(id)
+  h('agent:regenerate', (e, id: string, model?: ModelRef) => {
+    const s = sessionFor(e, id)
     const warn = (text: string) => send('agent:event', { t: 'notice', sessionId: s.id, level: 'warn', text })
     if (s.running) {
       warn('الوكيل يعمل الآن — أوقفه قبل إعادة التوليد.')
@@ -257,8 +272,8 @@ export function registerIpc() {
       send('agent:event', { t: 'run_end', sessionId: s.id, reason: 'error' })
     })
   })
-  h('agent:resume', (_e, id: string, model?: ModelRef) => {
-    const s = need(id)
+  h('agent:resume', (e, id: string, model?: ModelRef) => {
+    const s = sessionFor(e, id)
     void runAgent(s, { model }).catch((e) => {
       log.error('فشل استئناف الوكيل', errMsg(e))
       s.running = false
@@ -268,8 +283,8 @@ export function registerIpc() {
       send('agent:event', { t: 'run_end', sessionId: s.id, reason: 'error' })
     })
   })
-  h('agent:stop', (_e, id: string) => {
-    const s = need(id)
+  h('agent:stop', (e, id: string) => {
+    const s = sessionFor(e, id)
     log.info('agent:stop', id)
     s.pending.length = 0
     processes.killByOwner(s.id)
@@ -279,7 +294,7 @@ export function registerIpc() {
   h('agent:answer', (_e, askId: string, value: string) => {
     for (const s of allLive()) answerAsk(s, askId, value)
   })
-  h('permission:answer', (_e, requestId: string, ok: boolean) => answerApproval(requestId, ok))
+  h('permission:answer', (_e, requestId: string, ok: boolean) => answerApproval(requestId, ok), true)
   h('agent:emergencyStop', () => {
     const live = allLive()
     for (const s of live) { s.pending.length = 0; s.abortAll() }
@@ -319,13 +334,13 @@ export function registerIpc() {
   h('window:close', () => own()?.close())
   h('window:isMaximized', () => !!own()?.isMaximized())
 
-  h('fs:tree', (_e, id: string): FileNode[] => {
-    const s = need(id)
+  h('fs:tree', (e, id: string): FileNode[] => {
+    const s = sessionFor(e, id)
     const dir = s.project?.dir ?? getSettings().workspaceRoot
     return dir && existsSync(dir) ? tree(dir, dir, 4, { n: 0 }) : []
   })
-  h('fs:read', (_e, id: string, path: string) => {
-    const s = need(id)
+  h('fs:read', (e, id: string, path: string) => {
+    const s = sessionFor(e, id)
     const base = s.project?.dir ?? getSettings().workspaceRoot
     const full = isAbsolute(path) ? resolve(path) : join(base, path)
     if (!underDir(base, full)) throw new Error('المسار خارج مساحة المشروع')

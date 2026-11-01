@@ -1,6 +1,7 @@
 import { BrowserWindow, WebContentsView } from 'electron'
 import { request as httpRequest } from 'http'
 import { request as httpsRequest } from 'https'
+import { join } from 'path'
 import type { Bounds, DeviceKind, PreviewState } from '@shared/types'
 import { getSession } from '../agent/session'
 import { send } from '../bus'
@@ -110,6 +111,19 @@ class PreviewManager {
     if (conflict) return conflict
     this.ownerSessionId = sessionId
     return null
+  }
+
+  get sessionId(): string | null {
+    return this.ownerSessionId
+  }
+
+  hosts(wc: Electron.WebContents): boolean {
+    try {
+      const v = this.view
+      return !!v && !v.webContents.isDestroyed() && v.webContents === wc
+    } catch {
+      return false
+    }
   }
 
   private destroyView() {
@@ -249,7 +263,13 @@ class PreviewManager {
     }
   }
   private push() {
-    send('preview:state', { ...this.state, ownerSessionId: this.ownerSessionId })
+    const payload = { ...this.state, ownerSessionId: this.ownerSessionId }
+    send('preview:state', payload)
+    const wc = this.mainWc()
+    if (!wc) return
+    try {
+      wc.send('preview:state', payload)
+    } catch {}
   }
   private touch() {
     this.lastActivity = Date.now()
@@ -268,7 +288,14 @@ class PreviewManager {
     } catch {}
     if (!this.win || this.win.isDestroyed()) throw new Error('النافذة غير جاهزة')
     const v = new WebContentsView({
-      webPreferences: { partition: 'persist:nt-preview', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
+      webPreferences: {
+        preload: join(__dirname, '../preload/index.js'),
+        partition: 'persist:nt-preview',
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        backgroundThrottling: false
+      }
     })
     v.setBackgroundColor('#ffffff')
     this.win.contentView.addChildView(v)
