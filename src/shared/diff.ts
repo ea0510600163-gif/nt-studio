@@ -1,13 +1,13 @@
 import type { FileDiff } from './types'
 
-export type DiffKind = 'ctx' | 'add' | 'del'
-export interface DiffLine {
+type DiffKind = 'ctx' | 'add' | 'del'
+interface DiffLine {
   kind: DiffKind
   text: string
   oldNo: number | null
   newNo: number | null
 }
-export interface DiffStats {
+interface DiffStats {
   added: number
   removed: number
 }

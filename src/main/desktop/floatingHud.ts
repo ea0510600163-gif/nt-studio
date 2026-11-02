@@ -1,12 +1,13 @@
 import { BrowserWindow, screen } from 'electron'
-import type { ComputerControlAction, ComputerState } from '@shared/types'
+import type { ComputerControlAction, ComputerState, Lang } from '@shared/types'
 import { log } from '../logger'
 
 const HUD_CMD_PREFIX = '__NT_HUD_CMD__:'
 
-function buildHudHtml(): string {
+function buildHudHtml(lang: Lang): string {
+  const L = (ar: string, en: string): string => (lang === 'ar' ? ar : en)
   return `<!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}">
 <head>
 <meta charset="utf-8" />
 <style>
@@ -146,12 +147,12 @@ function buildHudHtml(): string {
 <body>
   <div id="pill" class="pill" data-status="thinking">
     <span class="dot"></span>
-    <div id="thoughtText" class="msg">الآن: جاهز للعمل المباشر على سطح المكتب…</div>
+    <div id="thoughtText" class="msg">${L('الآن: جاهز للعمل المباشر على سطح المكتب…', 'Now: ready to work on the desktop…')}</div>
     <div class="actions">
-      <button id="btnTakeover" class="takeover" onclick="sendCmd('takeover')" title="استلم التحكم بالماوس والكيبورد">✋ استلم</button>
-      <button id="btnPause" onclick="togglePause()" title="إيقاف مؤقت / استئناف">⏸</button>
-      <button id="btnStop" class="stop" onclick="sendCmd('stop')" title="إيقاف فوري">⏹ إيقاف</button>
-      <button id="btnRestore" onclick="sendCmd('restore_studio')" title="إظهار نافذة NT Studio">🗖</button>
+      <button id="btnTakeover" class="takeover" onclick="sendCmd('takeover')" title="${L('استلم التحكم بالماوس والكيبورد', 'Take over mouse and keyboard')}">✋ ${L('استلم', 'Take over')}</button>
+      <button id="btnPause" onclick="togglePause()" title="${L('إيقاف مؤقت / استئناف', 'Pause / resume')}">⏸</button>
+      <button id="btnStop" class="stop" onclick="sendCmd('stop')" title="${L('إيقاف فوري', 'Stop now')}">⏹ ${L('إيقاف', 'Stop')}</button>
+      <button id="btnRestore" onclick="sendCmd('restore_studio')" title="${L('إظهار نافذة NT Studio', 'Show NT Studio')}">🗖</button>
     </div>
   </div>
   <script>
@@ -169,14 +170,14 @@ function buildHudHtml(): string {
       const pill = document.getElementById('pill');
       pill.setAttribute('data-status', currentStatus);
       const stepTxt = st.stats && st.stats.steps ? ' [#' + st.stats.steps + '] ' : '';
-      document.getElementById('thoughtText').textContent = 'الآن:' + stepTxt + (st.thought || 'يتحكم بسطح المكتب…');
+      document.getElementById('thoughtText').textContent = ${JSON.stringify(L('الآن:', 'Now:'))} + stepTxt + (st.thought || ${JSON.stringify(L('يتحكم بسطح المكتب…', 'Controlling the desktop…'))});
       const btnTakeover = document.getElementById('btnTakeover');
       if (currentStatus === 'takeover') {
-        btnTakeover.textContent = '🤖 أعد الإيجنت';
+        btnTakeover.textContent = ${JSON.stringify(L('🤖 أعد الإيجنت', '🤖 Return agent'))};
         btnTakeover.className = 'return-agent';
         btnTakeover.onclick = function() { sendCmd('return'); };
       } else {
-        btnTakeover.textContent = '✋ استلم';
+        btnTakeover.textContent = ${JSON.stringify(L('✋ استلم', '✋ Take over'))};
         btnTakeover.className = 'takeover';
         btnTakeover.onclick = function() { sendCmd('takeover'); };
       }
@@ -188,14 +189,26 @@ function buildHudHtml(): string {
 </html>`
 }
 
-export class FloatingHudManager {
+class FloatingHudManager {
   private win: BrowserWindow | null = null
   private ready = false
   private onCommand: ((action: ComputerControlAction) => void) | null = null
   private lastState: ComputerState | null = null
+  private lang: Lang = 'ar'
 
   setCommandHandler(fn: (action: ComputerControlAction) => void) {
     this.onCommand = fn
+  }
+
+  setLanguage(lang: Lang) {
+    if (this.lang === lang) return
+    this.lang = lang
+    if (!this.win || this.win.isDestroyed()) return
+    this.ready = false
+    void this.win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(buildHudHtml(this.lang))).then(() => {
+      this.ready = true
+      if (this.lastState) this.pushState(this.lastState)
+    }).catch((e) => log.warn('تعذّر تحديث لغة الشريط العائم', String(e)))
   }
 
   private ensureWindow(): BrowserWindow {
@@ -251,7 +264,7 @@ export class FloatingHudManager {
     })
 
     this.ready = false
-    const htmlUrl = 'data:text/html;charset=utf-8,' + encodeURIComponent(buildHudHtml())
+    const htmlUrl = 'data:text/html;charset=utf-8,' + encodeURIComponent(buildHudHtml(this.lang))
     void win.loadURL(htmlUrl).then(() => {
       this.ready = true
       if (this.lastState) this.pushState(this.lastState)

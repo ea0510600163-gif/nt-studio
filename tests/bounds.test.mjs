@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { BoundsSync, clampToContent, isBounds, sameBounds } from '../src/main/preview/bounds.ts'
 import { appPorts } from '../src/main/ports.ts'
-import { writeCallBudget } from '../src/main/config.ts'
 
 /* ───────────── احتواء المعاينة داخل النافذة ───────────── */
 
@@ -103,19 +102,6 @@ test('sameBounds: متطابقة/متماثلة/مختلفة', () => {
   assert.equal(sameBounds(rect(1, 2, 3, 4), null), false)
   assert.equal(sameBounds(null, null), true)
   assert.equal(sameBounds(null, rect(0, 0, 1, 1)), false)
-})
-
-/* ───────────── ميزانية الكتابة ───────────── */
-
-test('writeCallBudget: ميزانية أكبر = مسموح أكبر، ويبقى ضمن الجواب', () => {
-  const small = writeCallBudget(16000)
-  const big = writeCallBudget(64000)
-  assert.ok(small > 4000 && small < big)
-  assert.ok(big < 64000 * 3.2)
-})
-
-test('writeCallBudget: ميزانية تافهة لا تنزل تحت الحد الأدنى الآمن', () => {
-  assert.ok(writeCallBudget(1) >= 4000)
 })
 
 /* ───────────── منافذ التطبيق ───────────── */

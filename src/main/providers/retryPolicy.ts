@@ -1,4 +1,4 @@
-export const RETRY_WAIT_CAP_MS = 120_000
+const RETRY_WAIT_CAP_MS = 120_000
 
 const BASE_MS = 2_000
 const MAX_BASE_MS = 30_000

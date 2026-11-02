@@ -16,15 +16,6 @@ export interface Win32WindowInfo {
   maximized: boolean
 }
 
-export interface Win32CursorState {
-  x: number
-  y: number
-  screenW: number
-  screenH: number
-  activeTitle: string
-  activeProc?: string
-}
-
 export interface Win32FocusResult {
   ok: boolean
   found: boolean
@@ -65,7 +56,7 @@ export function windowMatchesQuery(title: string, proc: string, query: string): 
   return (p.length > 0 && p.includes(q)) || t.includes(q)
 }
 
-import { PS_WORKER_SCRIPT } from './workerScript.ts'
+import { PS_WORKER_SCRIPT } from './workerScript'
 
 interface PendingReq {
   resolve: (val: any) => void
@@ -73,7 +64,7 @@ interface PendingReq {
   timer: ReturnType<typeof setTimeout>
 }
 
-export class Win32Worker {
+class Win32Worker {
   private proc: ChildProcessWithoutNullStreams | null = null
   private readyPromise: Promise<void> | null = null
   private seq = 0
@@ -81,11 +72,14 @@ export class Win32Worker {
   private pending = new Map<number, PendingReq>()
   private buf = ''
   private scriptPath: string | null = null
+  private timeoutStreak = 0
+  private bootErr = ''
 
   async ensure(): Promise<void> {
     if (this.proc && !this.proc.killed && this.readyPromise) return this.readyPromise
     this.readyPromise = new Promise<void>((resolve, reject) => {
       try {
+        this.bootErr = ''
         const scriptPath = join(tmpdir(), `nt-studio-win32-worker-${process.pid}-${++this.bootId}.ps1`)
         writeFileSync(scriptPath, '\uFEFF' + PS_WORKER_SCRIPT, 'utf8')
         this.scriptPath = scriptPath
@@ -101,10 +95,10 @@ export class Win32Worker {
         const bootTimer = setTimeout(() => {
           if (!settled) {
             settled = true
-            reject(new Error('انتهت مهلة تشغيل محرك سطح المكتب Win32'))
+            reject(new Error('انتهت مهلة تشغيل محرك سطح المكتب Win32' + (this.bootErr ? `: ${this.bootErr.slice(-300)}` : '')))
             try { child.kill() } catch {}
           }
-        }, 12000)
+        }, 30_000)
 
         child.stdout.setEncoding('utf8')
         child.stdout.on('data', (chunk: string) => {
@@ -127,6 +121,7 @@ export class Win32Worker {
                 if (p) {
                   this.pending.delete(msg.id)
                   clearTimeout(p.timer)
+                  this.timeoutStreak = 0
                   if (msg.ok === false) p.reject(new Error(msg.error || 'فشل أمر Win32'))
                   else p.resolve(msg)
                 }
@@ -136,7 +131,9 @@ export class Win32Worker {
         })
 
         child.stderr.setEncoding('utf8')
-        child.stderr.on('data', () => {})
+        child.stderr.on('data', (chunk: string) => {
+          this.bootErr = (this.bootErr + String(chunk)).slice(-2000)
+        })
 
         child.on('error', (e) => {
           if (!settled) {
@@ -180,6 +177,10 @@ export class Win32Worker {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
+        if (++this.timeoutStreak >= 2) {
+          this.timeoutStreak = 0
+          try { this.destroy() } catch {}
+        }
         reject(new Error(`انتهت مهلة أمر سطح المكتب (${cmd})`))
       }, timeoutMs)
       this.pending.set(id, { resolve, reject, timer })

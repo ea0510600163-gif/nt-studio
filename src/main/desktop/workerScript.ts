@@ -744,18 +744,10 @@ public class NtDesktopWin32 {
             IntPtr fg = GetForegroundWindow();
             StringBuilder cls = new StringBuilder(256);
             GetClassName(fg, cls, 256);
-            string cn = cls.ToString();
-            string title = ActiveWindowTitle();
-            if (cn == "#32770") {
-                keybd_event(0x1B, 0, 0, UIntPtr.Zero);
-                Thread.Sleep(25);
-                keybd_event(0x1B, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
-                Thread.Sleep(70);
-                return "{\\"ok\\":false,\\"closed\\":true,\\"dialog\\":\\"" + EscJson(title) + "\\"}";
-            }
-            return "{\\"ok\\":true,\\"closed\\":false,\\"window\\":\\"" + EscJson(title) + "\\"}";
+            bool dialog = cls.ToString() == "#32770";
+            return "{\\"dialog\\":" + (dialog ? "true" : "false") + ",\\"window\\":\\"" + EscJson(ActiveWindowTitle()) + "\\"}";
         } catch {
-            return "{\\"ok\\":true,\\"closed\\":false}";
+            return "{\\"dialog\\":false,\\"window\\":\\"\\"}";
         }
     }
 

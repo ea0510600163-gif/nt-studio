@@ -1,8 +1,9 @@
-import { uid } from '../util.ts'
-import { opencodeHeaders } from './opencode/headers.ts'
-import { parseArgs, postSse } from './transport.ts'
-import { type Block, type ImageData, LlmError, type LlmResult, type LlmRequest, type Msg } from './types.ts'
-import { newResponsesState, reduceResponses } from './responsesParse.ts'
+import { uid } from '../util/index'
+import { opencodeHeaders } from './opencode/headers'
+import { parseArgs, postSse } from './transport'
+import { type Block, type ImageData, LlmError, type LlmResult, type LlmRequest, type Msg } from './types'
+import { newResponsesState, reduceResponses } from './responsesParse'
+import { truncationVerdict } from './truncation'
 
 function imageUrl(im: ImageData): string {
   return `data:${im.mediaType};base64,${im.data}`
@@ -32,7 +33,7 @@ function toResponsesInput(msgs: Msg[], vision: boolean): any[] {
   return out
 }
 
-export async function responses(req: LlmRequest, onText: (s: string) => void, onThinking: (s: string) => void, vision: boolean, native: boolean): Promise<LlmResult> {
+export async function responses(req: LlmRequest, onText: (s: string) => void, onThinking: (s: string) => void, onToolStart: (id: string, name: string) => void, vision: boolean, native: boolean): Promise<LlmResult> {
   const { provider, model } = req.target
   const url = provider.baseUrl.replace(/\/+$/, '') + '/responses'
   const headers: Record<string, string> = {
@@ -52,7 +53,7 @@ export async function responses(req: LlmRequest, onText: (s: string) => void, on
   await postSse(url, headers, body, req.signal, (data) => {
     let j: any
     try { j = JSON.parse(data) } catch { return }
-    reduceResponses(st, j, onText, onThinking)
+    reduceResponses(st, j, onText, onThinking, onToolStart)
     if (st.error) throw new LlmError(st.error, undefined, !!st.retryable)
   }, req.idleMs, req.connectMs)
 
@@ -66,6 +67,6 @@ export async function responses(req: LlmRequest, onText: (s: string) => void, on
   }
   const hasCalls = content.some((b) => b.type === 'tool_use')
   const brokenArgs = content.some((b) => b.type === 'tool_use' && b.input?.__parse_error)
-  const truncated = st.maxTokens || brokenArgs
+  const truncated = truncationVerdict({ finish: st.maxTokens ? 'max_tokens' : '', usageOutput: st.usage.output ?? 0, estimatedChars: st.text.length, maxTokens: req.maxTokens, toolArgs: brokenArgs })
   return { content, stop: truncated ? 'max_tokens' : hasCalls ? 'tool_use' : 'end', truncated, usage: st.usage }
 }

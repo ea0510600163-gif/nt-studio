@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { underDir } from '../src/main/util.ts'
+import { underDir } from '../src/main/util/index.ts'
 
 test('underDir يطابق المجلد نفسه بمختلف الفواصل وحالة الأحرف', () => {
   assert.equal(underDir('D:\\nt\\game', 'D:\\nt\\game'), true)

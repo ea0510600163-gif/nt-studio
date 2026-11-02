@@ -29,7 +29,7 @@ function freeOn(host: string, port: number): Promise<boolean> {
   })
 }
 
-export async function isPortFree(port: number): Promise<boolean> {
+async function isPortFree(port: number): Promise<boolean> {
   return (await freeOn('127.0.0.1', port)) && (await freeOn('::1', port))
 }
 

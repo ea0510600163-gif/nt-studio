@@ -12,7 +12,9 @@ export function normalizeWebTarget(raw: string): string {
       const u = new URL(text)
       if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('bad')
       return u.href
-    } catch {}
+    } catch {
+      throw new Error(`رابط غير صالح: ${text}`)
+    }
   } else {
     if (/^[A-Za-z0-9.-]+:\d{1,5}(\/\S*)?$/.test(text)) return `http://${text}`
     if (/^[A-Za-z0-9.-]+\.[A-Za-z]{2,}(:\d{1,5})?(\/\S*)?$/.test(text)) return `https://${text}`

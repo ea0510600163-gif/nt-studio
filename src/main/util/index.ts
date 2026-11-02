@@ -24,8 +24,7 @@ export function abortError(): Error {
 }
 export const isAbort = (e: unknown) => (e as Error)?.name === 'AbortError'
 
-export function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return p
+export function abortable<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(abortError())
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(abortError())
@@ -96,13 +95,14 @@ export function exec(
 ): Promise<ExecResult> {
   return new Promise((res) => {
     const realCmd = resolveWinCmd(cmd)
+    const useShell = cmd === 'git' ? false : opts.shell
     execFile(
       realCmd,
       args,
       {
         cwd: opts.cwd,
         timeout: opts.timeout ?? 30000,
-        shell: opts.shell,
+        shell: useShell,
         windowsHide: true,
         maxBuffer: 8 * 1024 * 1024,
         encoding: 'utf8'

@@ -13,5 +13,5 @@ const testFiles = [
 ]
 const env = { ...process.env, ...(quick ? { NT_VERIFY_QUICK: '1' } : {}) }
 
-const res = spawnSync(process.execPath, ['--test', ...testFiles], { cwd: ROOT, env, stdio: 'inherit' })
+const res = spawnSync(process.execPath, ['--import', './tests/register-hooks.mjs', '--test', ...testFiles], { cwd: ROOT, env, stdio: 'inherit' })
 process.exit(res.status ?? 1)

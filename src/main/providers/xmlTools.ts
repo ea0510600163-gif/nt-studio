@@ -39,7 +39,7 @@ export function encodeMessagesXml(msgs: Msg[]): Msg[] {
   })
 }
 
-export interface ParsedXml {
+interface ParsedXml {
   text: string
   calls: { name: string; input: any }[]
   errors: string[]

@@ -82,6 +82,13 @@ test('toChatItems: تفكير + tool_use (ونتيجته في رسالة لاح�
   assert.equal(items[1].status, 'ok')
 })
 
+test('toChatItems: رسالة مستخدم بصور فقط تبقى مع صورها بعد إعادة الفتح', () => {
+  const items = toChatItems([{ role: 'user', origin: 'human', content: [{ type: 'image', mediaType: 'image/png', data: 'abc' }] }])
+  assert.equal(items.length, 1)
+  assert.equal(items[0].kind, 'user')
+  assert.deepEqual(items[0].images, ['data:image/png;base64,abc'])
+})
+
 test('toChatItems: كتلة تفكير فارغة/مسافات وحدها ⇒ لا عنصر (السلوك الحالي محفوظ)', () => {
   const items = toChatItems([{ role: 'assistant', content: [{ type: 'thinking', text: '   ' }] }])
   assert.equal(items.length, 0)

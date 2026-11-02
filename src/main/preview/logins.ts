@@ -5,7 +5,7 @@ export const LOGIN_PARTITION = 'persist:nt-preview'
 export const LOGIN_KEEP_SEC = 31536000
 const FLUSH_MS = 15000
 
-export interface HardenableCookie {
+interface HardenableCookie {
   name: string
   value: string
   domain: string

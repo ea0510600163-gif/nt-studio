@@ -1,6 +1,7 @@
 import { shell } from 'electron'
+import { externalUrlVerdict } from '../util/externalUrl'
 import { desktopController, type ComputerStepInput } from '../desktop/controller'
-import { sleep } from '../util'
+import { sleep } from '../util/index'
 import { Tool, fail, ok, schema } from './types'
 
 export const computerTools: Tool[] = [
@@ -8,7 +9,7 @@ export const computerTools: Tool[] = [
     name: 'computer',
     phase: 'acting',
     description:
-      'Operate the real Windows desktop: the attached screenshot is the actual screen at native 1:1 pixel resolution with a visible cursor crosshair at (cursorX, cursorY) and 100px ruler ticks along the top/left edges. ' +
+      'Operate the real Windows desktop. When the model supports vision, the result includes a fresh screenshot: the physical screen scaled uniformly to the image size listed in ENVIRONMENT, with a visible cursor crosshair at (cursorX, cursorY) and 100px ruler ticks along the top/left edges. ' +
       'Actions: screenshot, inspect_ui (list interactive UI Automation elements of the active window with exact coordinates), left/double/triple/right/middle click, mouse_move, left_click_drag, left_mouse_down/up, type (Unicode text with optional clear and submit), key/hold_key, scroll, wait, cursor_position, zoom (enlarged region crop listing its interactive elements), batch (sequential steps in one call), clipboard_read, clipboard_write. ' +
       'target:"visible element label" resolves the element through Windows UI Automation; coordinate:[x,y] refers to the screenshot pixel space.',
     schema: schema(
@@ -43,7 +44,7 @@ export const computerTools: Tool[] = [
         coordinate: {
           type: 'array',
           items: { type: 'number' },
-          description: '[x, y] target coordinates in 1:1 screenshot space'
+          description: '[x, y] target coordinates in screenshot pixel space'
         },
         target: {
           type: 'string',
@@ -95,6 +96,10 @@ export const computerTools: Tool[] = [
           type: 'boolean',
           description: 'Press Enter automatically after typing or key combo'
         },
+        from_zoom: {
+          type: 'boolean',
+          description: 'Set true when coordinate comes from the last zoom crop so it is mapped back to screen space'
+        },
         direction: {
           type: 'string',
           enum: ['up', 'down', 'left', 'right'],
@@ -121,6 +126,8 @@ export const computerTools: Tool[] = [
       ['action']
     ),
     async run(i, ctx) {
+      const conflict = desktopController.controlConflict(ctx.sessionId)
+      if (conflict) return fail(conflict)
       await desktopController.waitWhilePaused(ctx.signal)
 
       try {
@@ -215,6 +222,8 @@ export const computerTools: Tool[] = [
       ['action']
     ),
     async run(i, ctx) {
+      const conflict = desktopController.controlConflict(ctx.sessionId)
+      if (conflict) return fail(conflict)
       await desktopController.waitWhilePaused(ctx.signal)
       if (i.thought) desktopController.setThought(String(i.thought))
       desktopController.setStatus('acting')
@@ -279,9 +288,10 @@ export const computerTools: Tool[] = [
         if (act === 'open_url') {
           const url = String(i.url ?? '').trim()
           if (!url) return fail('حدّد url: الرابط المطلوب فتحه.')
-          if (!/^https?:\/\//i.test(url)) return fail('الرابط يجب أن يبدأ بـ http:// أو https://')
+          const verdict = externalUrlVerdict(url)
+          if (!verdict.ok) return fail(`${verdict.reason}: ${url}`)
           try {
-            await shell.openExternal(url)
+            await shell.openExternal(verdict.url)
           } catch (e) {
             return fail(`تعذّر فتح الرابط: ${(e as Error).message}`)
           }
@@ -329,7 +339,6 @@ export const computerTools: Tool[] = [
   },
   {
     name: 'progress',
-    parallel: true,
     description:
       'Update the task checklist shown in the floating HUD: the plan step titles and which indexes are completed.',
     schema: schema(

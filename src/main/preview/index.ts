@@ -1,13 +1,17 @@
-import { BrowserWindow, WebContentsView, shell } from 'electron'
-import { request } from 'http'
+import { BrowserWindow, WebContentsView } from 'electron'
+import { request as httpRequest } from 'http'
+import { request as httpsRequest } from 'https'
+import { join } from 'path'
 import type { Bounds, DeviceKind, PreviewState } from '@shared/types'
-import { send } from './bus'
-import { log } from './logger'
-import { BoundsSync, clampToContent, sameBounds } from './preview/bounds'
-import { hardenPreviewLogins, releasePreviewLogins, LOGIN_PARTITION } from './preview/logins'
-import { abortError, sleep } from './util'
+import { getSession } from '../agent/session'
+import { send } from '../bus'
+import { log } from '../logger'
+import { BoundsSync, clampToContent, sameBounds } from './bounds'
+import { hardenPreviewLogins, releasePreviewLogins, LOGIN_PARTITION } from './logins'
+import { abortError, sleep } from '../util/index'
+import { openExternalUrl } from '../util/openExternal'
 
-export interface ConsoleEntry {
+interface ConsoleEntry {
   level: 'log' | 'info' | 'warn' | 'error' | 'debug'
   text: string
   source: string
@@ -45,7 +49,7 @@ function watchWinResize(win: BrowserWindow, fn: () => void): () => void {
   return unbind
 }
 
-export class PreviewManager {
+class PreviewManager {
   private win: BrowserWindow | null = null
   private view: WebContentsView | null = null
   private popup: BrowserWindow | null = null
@@ -56,6 +60,7 @@ export class PreviewManager {
   private logs: ConsoleEntry[] = []
   private net: string[] = []
   private lastActivity = 0
+  private ownerSessionId: string | null = null
   state: PreviewState = { url: '', title: '', loading: false, device: 'desktop', open: false, errors: 0, boundsEpoch: 0 }
 
   private readonly onWinResize = () => this.layout()
@@ -91,7 +96,34 @@ export class PreviewManager {
     this.destroyView()
     this.win = null
     this.bounds.reset()
+    this.ownerSessionId = null
     this.state = { ...this.state, open: false, url: '', title: '', loading: false, errors: 0 }
+  }
+
+  conflictFor(sessionId: string): string | null {
+    const owner = this.ownerSessionId
+    if (!owner || owner === sessionId || getSession(owner)?.running !== true) return null
+    return 'المعاينة تعمل الآن لجلسة أخرى؛ انتظر انتهاءها قبل استخدامها.'
+  }
+
+  claim(sessionId: string): string | null {
+    const conflict = this.conflictFor(sessionId)
+    if (conflict) return conflict
+    this.ownerSessionId = sessionId
+    return null
+  }
+
+  get sessionId(): string | null {
+    return this.ownerSessionId
+  }
+
+  hosts(wc: Electron.WebContents): boolean {
+    try {
+      const v = this.view
+      return !!v && !v.webContents.isDestroyed() && v.webContents === wc
+    } catch {
+      return false
+    }
   }
 
   private destroyView() {
@@ -231,7 +263,13 @@ export class PreviewManager {
     }
   }
   private push() {
-    send('preview:state', this.state)
+    const payload = { ...this.state, ownerSessionId: this.ownerSessionId }
+    send('preview:state', payload)
+    const wc = this.mainWc()
+    if (!wc) return
+    try {
+      wc.send('preview:state', payload)
+    } catch {}
   }
   private touch() {
     this.lastActivity = Date.now()
@@ -250,17 +288,21 @@ export class PreviewManager {
     } catch {}
     if (!this.win || this.win.isDestroyed()) throw new Error('النافذة غير جاهزة')
     const v = new WebContentsView({
-      webPreferences: { partition: 'persist:nt-preview', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
+      webPreferences: {
+        preload: join(__dirname, '../preload/index.js'),
+        partition: 'persist:nt-preview',
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        backgroundThrottling: false
+      }
     })
     v.setBackgroundColor('#ffffff')
     this.win.contentView.addChildView(v)
     this.touch()
     const wc = v.webContents
-    wc.setWindowOpenHandler(({ url, features }) => {
+    wc.setWindowOpenHandler(({ features }) => {
       try {
-        if (!url || url === 'about:blank') {
-          return { action: 'allow' as const, overrideBrowserWindowOptions: this.popupOptions(features ?? '') }
-        }
         return { action: 'allow' as const, overrideBrowserWindowOptions: this.popupOptions(features ?? '') }
       } catch {
         return { action: 'deny' as const }
@@ -525,12 +567,14 @@ export class PreviewManager {
 
   close() {
     this.destroyView()
+    this.ownerSessionId = null
     this.state = { ...this.state, open: false, url: '', title: '', loading: false, errors: 0 }
     this.push()
   }
 
   external() {
-    if (this.state.url) void shell.openExternal(this.state.url).catch(() => {})
+    if (this.state.url) return openExternalUrl(this.state.url)
+    return Promise.resolve('لا توجد صفحة معاينة مفتوحة')
   }
 
   getLogs(clear = false) {
@@ -631,12 +675,22 @@ export const preview = new PreviewManager()
 
 function probe(port: number, host: string): Promise<boolean> {
   return new Promise((res) => {
-    const r = request({ host, port, path: '/', method: 'GET', timeout: 1500 }, (resp) => {
+    const done = (ok: boolean) => {
+      if (ok) return res(true)
+      const s = httpsRequest({ host, port, path: '/', method: 'GET', timeout: 1500, rejectUnauthorized: false }, (resp) => {
+        resp.resume()
+        res(true)
+      })
+      s.on('error', () => res(false))
+      s.on('timeout', () => { s.destroy(); res(false) })
+      s.end()
+    }
+    const r = httpRequest({ host, port, path: '/', method: 'GET', timeout: 1500 }, (resp) => {
       resp.resume()
-      res(true)
+      done(true)
     })
-    r.on('error', () => res(false))
-    r.on('timeout', () => { r.destroy(); res(false) })
+    r.on('error', () => done(false))
+    r.on('timeout', () => { r.destroy(); done(false) })
     r.end()
   })
 }

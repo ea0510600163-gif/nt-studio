@@ -3,7 +3,7 @@ import { buildFingerprint, cachedFingerprint, fingerprintText } from '../env/fin
 import { APPS_PS_COMMAND, parseInstalledApps } from '../env/installedApps'
 import { findFreePort } from '../ports'
 import { runShell } from './psScript'
-import { clip, exec } from '../util'
+import { clip, exec } from '../util/index'
 import { Tool, fail, ok, schema } from './types'
 
 const MAX_ENV_ENTRIES = 250

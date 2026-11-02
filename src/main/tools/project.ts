@@ -1,12 +1,9 @@
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 import type { TodoItem } from '@shared/types'
-import { db } from '../store/db'
-import { checkpoint, createProject, findBySlug, listProjects, readAgentFile, writeTodoFile } from '../workspace/projects'
-import { uid } from '../util'
-import { Tool, fail, ok, schema } from './types'
-
-export const globalMemory = () => db().get<{ prefs: Record<string, string> }>('kv', 'globalMemory') ?? { prefs: {} }
+import { readGlobalMemory, writeGlobalPreference } from '../store/globalMemory'
+import { checkpoint, createProject, findBySlug, listProjects, readAgentFile, writeTodoFile, type GitOutcome } from '../workspace/projects'
+import { Tool, fail, gitResult, ok, schema } from './types'
 
 export const projectTools: Tool[] = [
   {
@@ -61,7 +58,8 @@ export const projectTools: Tool[] = [
               text: { type: 'string', description: 'Task milestone description' },
               status: { type: 'string', enum: ['pending', 'doing', 'done', 'blocked'] }
             },
-            required: ['text', 'status']
+            required: ['text', 'status'],
+            additionalProperties: false
           }
         }
       },
@@ -73,20 +71,22 @@ export const projectTools: Tool[] = [
       const cur = ctx.plan()
       const same = cur.length === i.items.length && i.items.every((x: TodoItem, k: number) => cur[k].text === x.text && cur[k].status === x.status)
       if (same)
-        return fail('الخطة المُرسلة مطابقة للحالية بلا أي تغيير — لا تُعِد كتابتها. انتقل للتنفيذ، أو أرسل تعديلاً حقيقياً.')
+        return fail('الخطة المُرسلة مطابقة للحالية بلا أي تغيير.')
       const prev = new Set<string>()
       const items: TodoItem[] = (i.items as { text: string; status: TodoItem['status'] }[]).map((x, k) => ({ id: String(k + 1), text: x.text, status: x.status }))
       const p = ctx.project()
       ctx.plan().filter((x) => x.status === 'done').forEach((x) => prev.add(x.text))
       ctx.setPlan(items)
-      let cp = ''
+      let cp: GitOutcome | null = null
       if (p) {
-        writeTodoFile(p.dir, items)
+        if (!writeTodoFile(p.dir, items)) return fail('تعذّر حفظ TODO.md في مجلد المشروع.')
         const newlyDone = items.filter((x) => x.status === 'done' && !prev.has(x.text))
         if (newlyDone.length) cp = await checkpoint(p.dir, `أُنجز: ${newlyDone[newlyDone.length - 1].text}`)
       }
       const done = items.filter((x) => x.status === 'done').length
-      return ok(`الخطة محدّثة: ${done}/${items.length} منجز.${cp ? '\n' + cp : ''}`)
+      const summary = `الخطة محدّثة: ${done}/${items.length} منجز.`
+      if (cp && cp.code !== 0) return fail(`${summary}\n${cp.text}`)
+      return ok(cp ? `${summary}\n${cp.text}` : summary)
     }
   },
   {
@@ -95,23 +95,23 @@ export const projectTools: Tool[] = [
     schema: schema({ message: { type: 'string', description: 'Commit message' } }, ['message']),
     async run(i, ctx) {
       const dir = ctx.project()?.dir ?? ctx.cwd()
-      return ok(await checkpoint(dir, String(i.message)))
+      return gitResult(await checkpoint(dir, String(i.message)))
     }
   },
   {
     name: 'memory_read',
     parallel: true,
-    description: 'Read persistent memory (scope="project" for .agent/ files, or scope="global" for user preferences).',
+    description: 'Read project memory (.agent/PROJECT.md, TODO.md, memory.json key-value facts) or global key-value preferences. Different store from the memory notebook tool (cross-session notes).',
     schema: schema({ scope: { type: 'string', enum: ['project', 'global'], description: 'Memory scope' } }, ['scope']),
     async run(i, ctx) {
-      if (i.scope === 'global') return ok(JSON.stringify(globalMemory().prefs, null, 2))
+      if (i.scope === 'global') return ok(JSON.stringify(readGlobalMemory().prefs, null, 2))
       const dir = ctx.project()?.dir ?? ctx.cwd()
       return ok(`--- PROJECT.md ---\n${readAgentFile(dir, 'PROJECT.md', 12000)}\n--- TODO.md ---\n${readAgentFile(dir, 'TODO.md')}\n--- memory.json ---\n${readAgentFile(dir, 'memory.json')}`)
     }
   },
   {
     name: 'memory_write',
-    description: 'Store a persistent key-value fact in project memory (.agent/memory.json) or global user preferences.',
+    description: 'Store a key-value fact in the current project\'s .agent/memory.json or in global preferences. Different store from the memory notebook tool (cross-session notes).',
     schema: schema(
       {
         scope: { type: 'string', enum: ['project', 'global'], description: 'Memory scope' },
@@ -122,9 +122,7 @@ export const projectTools: Tool[] = [
     ),
     async run(i, ctx) {
       if (i.scope === 'global') {
-        const m = globalMemory()
-        m.prefs[String(i.key)] = String(i.value)
-        db().put('kv', 'globalMemory', m)
+        writeGlobalPreference(String(i.key), String(i.value))
         return ok('حُفظ في الذاكرة العامة.')
       }
       const dir = ctx.project()?.dir ?? ctx.cwd()
@@ -132,7 +130,15 @@ export const projectTools: Tool[] = [
       mkdirSync(agentDir, { recursive: true })
       const f = join(agentDir, 'memory.json')
       let j: { facts: Record<string, string> } = { facts: {} }
-      try { if (existsSync(f)) j = JSON.parse(readFileSync(f, 'utf8')) } catch {}
+      try {
+        if (existsSync(f)) {
+          const raw = JSON.parse(readFileSync(f, 'utf8')) as unknown
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('بنية غير صالحة')
+          j = { facts: ((raw as { facts?: unknown }).facts && typeof (raw as { facts?: unknown }).facts === 'object' ? (raw as { facts: Record<string, string> }).facts : {}) }
+        }
+      } catch {
+        return fail(`ملف ذاكرة المشروع تالف ولا يمكن الكتابة فوقه: ${f} — افحصه بـ read_file وأصلحه أولاً.`)
+      }
       j.facts[String(i.key)] = String(i.value)
       writeFileSync(f, JSON.stringify(j, null, 2))
       return ok('حُفظ في ذاكرة المشروع.')
@@ -155,5 +161,3 @@ export const projectTools: Tool[] = [
     }
   }
 ]
-
-export { uid }

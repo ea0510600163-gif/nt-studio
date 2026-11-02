@@ -1,7 +1,5 @@
-import { OPENCODE_USER_AGENT } from '../../../shared/catalogs.ts'
-import { opencodeSessionKey } from './sessionKey.ts'
-
-export { opencodeSessionKey }
+import { OPENCODE_USER_AGENT } from '../../../shared/catalogs'
+import { opencodeSessionKey } from './sessionKey'
 
 export function opencodeHeaders(opencode: boolean | undefined, sessionKey?: string): Record<string, string> {
   if (!opencode) return {}

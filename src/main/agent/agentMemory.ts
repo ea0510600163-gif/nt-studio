@@ -1,10 +1,10 @@
-export interface AgentFileMemo {
+interface AgentFileMemo {
   path: string
   action: 'write' | 'edit'
   step: number
 }
 
-export interface ActionMemo {
+interface ActionMemo {
   step: number
   label: string
   result: string
@@ -20,8 +20,8 @@ export interface AgentMemory {
 }
 
 export const MEMORY_FILES_CAP = 20
-export const GOAL_CAP = 2000
-export const PREVIOUS_GOALS_CAP = 12
+const GOAL_CAP = 2000
+const PREVIOUS_GOALS_CAP = 12
 export const ACTIONS_CAP = 30
 
 const clip = (s: unknown, n: number): string => {
@@ -82,16 +82,16 @@ export function recordAgentFile(mem: AgentMemory, path: string, action: 'write' 
 export function agentMemorySection(mem: AgentMemory): string {
   const lines = [`الهدف الحالي: ${mem.goal || '(غير محدد)'}`]
   if (mem.previousGoals.length) {
-    lines.push('طلبات سابقة في هذه الجلسة (للسياق فقط — قد يكون بعضها لم يكتمل؛ راجع المحادثة والملفات قبل أن تفترض أنه أُنجز):')
+    lines.push('طلبات سابقة في هذه الجلسة (قد يكون بعضها غير مكتمل):')
     for (const g of mem.previousGoals.slice(-5)) lines.push(`- ${g}`)
   }
   if (mem.files.length) {
-    lines.push('ملفات أنشأتها أو عدّلتها (لا تُعِد إنشاء ما هو موجود — تحقق بـ read_file عند الشك):')
+    lines.push('ملفات مسجّلة في هذه المهمة:')
     for (const f of mem.files) lines.push(`- ${f.path} (${f.action === 'write' ? 'كتابة/إنشاء' : 'تعديل'}، خطوة ${f.step})`)
   } else {
-    lines.push('لم تنشئ أي ملفات بعد في هذه المهمة.')
+    lines.push('لا ملفات مسجّلة بعد في هذه المهمة.')
   }
-  return `# STATE MEMORY (ذاكرة الحالة الحية — أبقِها في اعتبارك)\n${lines.join('\n')}`
+  return `# STATE MEMORY (ذاكرة الحالة الحية)\n${lines.join('\n')}`
 }
 
 export function recordAction(mem: AgentMemory, step: number, label: string, result: string, ok = true, now = Date.now()): void {
@@ -120,7 +120,7 @@ export interface Note {
   uses: number
 }
 
-export interface JournalEntry {
+interface JournalEntry {
   ts: number
   goal: string
   result: string
@@ -135,11 +135,11 @@ export interface LongTermStore {
   apps: Record<string, string>
 }
 
-export const NOTE_TEXT_CAP = 500
+const NOTE_TEXT_CAP = 500
 export const NOTES_CAP = 300
-export const JOURNAL_CAP = 100
-export const APPS_CAP = 60
-export const LONG_TERM_BUDGET = 3500
+const JOURNAL_CAP = 100
+const APPS_CAP = 60
+const LONG_TERM_BUDGET = 3500
 
 export const emptyStore = (): LongTermStore => ({ v: 1, seq: 0, notes: [], journal: [], apps: {} })
 
@@ -273,9 +273,9 @@ export function setApp(store: LongTermStore, name: string, target: string): void
 const day = (ts: number) => new Date(ts).toISOString().slice(0, 10)
 
 export function renderLongTerm(store: LongTermStore, budget = LONG_TERM_BUDGET): string {
-  const head = '# LONG-TERM MEMORY (ذاكرتك الدائمة — تبقى بعد إغلاق البرنامج؛ اقرأها قبل البدء، وحدّثها بأداة memory)'
+  const head = '# LONG-TERM MEMORY (ذاكرة دائمة تبقى بعد إغلاق البرنامج؛ تُدار بأداة memory)'
   if (!store.notes.length && !store.journal.length && !Object.keys(store.apps).length) {
-    return `${head}\n(فارغة بعد — احفظ فيها بأداة memory كل ما تتعلمه: تفضيلات المستخدم، أماكن الأشياء على جهازه، دروسك.)`
+    return `${head}\n(فارغة بعد)`
   }
   const out: string[] = [head]
   let used = head.length

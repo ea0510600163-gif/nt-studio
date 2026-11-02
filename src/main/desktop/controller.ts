@@ -5,11 +5,13 @@ import type {
   ComputerControlAction,
   ComputerPlanStep,
   ComputerState,
-  ComputerStuckState
+  ComputerStuckState,
+  RunEndReason
 } from '@shared/types'
+import { getSession } from '../agent/session'
 import { getWindow, send } from '../bus'
 import { log } from '../logger'
-import { sleep, uid } from '../util'
+import { abortError, sleep, uid } from '../util/index'
 import { appQueryHint, launchApplication } from './appLaunch'
 import { floatingHud } from './floatingHud'
 import {
@@ -40,7 +42,7 @@ import {
   type Win32WindowInfo
 } from './win32Worker'
 
-const DEFAULT_LOGICAL: Size = { w: 1366, h: 768 }
+const DEFAULT_LOGICAL: Size = { w: 1280, h: 720 }
 
 interface DesktopShot {
   mediaType: string
@@ -77,7 +79,7 @@ export interface ComputerStepInput {
   steps?: ComputerStepInput[]
 }
 
-export class DesktopController {
+class DesktopController {
   state: ComputerState = {
     status: 'idle',
     thought: '',
@@ -85,7 +87,7 @@ export class DesktopController {
     plan: [],
     lastAction: null,
     lastActions: [],
-    cursor: { x: 683, y: 384, nx: 0.5, ny: 0.5 },
+    cursor: { x: 640, y: 360, nx: 0.5, ny: 0.5 },
     screenWidth: DEFAULT_LOGICAL.w,
     screenHeight: DEFAULT_LOGICAL.h,
     logicalWidth: DEFAULT_LOGICAL.w,
@@ -106,7 +108,8 @@ export class DesktopController {
   private observed = false
   private lastShot: DesktopShot | null = null
   private stopCallback: ((sessionId?: string) => void) | null = null
-  private activeSessionId: string | null = null
+  private ownerSessionId: string | null = null
+  private leftButtonDown = false
   private frameFp: FrameFingerprint | null = null
   private prevFp: FrameFingerprint | null = null
   private cycleGuard = new ActionCycleGuard()
@@ -114,7 +117,7 @@ export class DesktopController {
 
   constructor() {
     floatingHud.setCommandHandler((action) => {
-      void this.control(action, this.activeSessionId ?? undefined)
+      void this.control(action, this.ownerSessionId ?? undefined)
     })
   }
 
@@ -122,8 +125,26 @@ export class DesktopController {
     this.stopCallback = fn
   }
 
+  controlConflict(sessionId: string): string | null {
+    if (!this.ownerSessionId || this.ownerSessionId === sessionId || !this.ownerIsLive()) return null
+    return 'سطح المكتب يتحكم به جلسة أخرى تعمل الآن؛ انتظر انتهاءها أو أوقفها قبل استخدام أدوات سطح المكتب.'
+  }
+
+  ownsSession(sessionId: string): boolean {
+    return this.ownerSessionId === sessionId
+  }
+
+  private ownerIsLive(): boolean {
+    return this.ownerSessionId !== null && getSession(this.ownerSessionId)?.running === true
+  }
+
   startSession(sessionId: string) {
-    this.activeSessionId = sessionId
+    const conflict = this.controlConflict(sessionId)
+    if (conflict) {
+      log.warn(conflict)
+      return
+    }
+    this.ownerSessionId = sessionId
     this.runStartedAt = Date.now()
     this.pausedAccumMs = 0
     this.pauseStartedAt = null
@@ -149,9 +170,16 @@ export class DesktopController {
     this.broadcast()
   }
 
-  endSession(reason: 'done' | 'stopped' | 'error' | 'max_steps', errorMessage?: string) {
+  endSession(reason: RunEndReason, errorMessage?: string) {
+    if (this.ownerIsLive()) return
+    this.finishRun(reason, errorMessage)
+  }
+
+  private finishRun(reason: RunEndReason, errorMessage?: string) {
+    this.ownerSessionId = null
     this.stopTicker()
     this.releasePauseWaiters()
+    void this.releaseHeldButtons()
     const nextStatus: ComputerAgentStatus =
       reason === 'done'
         ? 'done'
@@ -163,9 +191,9 @@ export class DesktopController {
         ? this.state.thought || 'اكتملت المهمة بنجاح على سطح المكتب ✅'
         : reason === 'stopped'
           ? 'أُوقف الوكيل بناءً على طلبك.'
-          : reason === 'max_steps'
-            ? 'وصل الوكيل إلى الحد الأقصى للخطوات.'
-            : errorMessage || 'توقف الوكيل بسبب خطأ.'
+          : reason === 'error'
+            ? errorMessage || 'توقف الوكيل بسبب خطأ.'
+            : 'بلغ الوكيل حد التشغيل. يمكنك استئناف المهمة.'
     this.state = {
       ...this.state,
       status: nextStatus,
@@ -204,8 +232,8 @@ export class DesktopController {
     }
   }
 
-  logicalSize(): Size {
-    return { ...this.logical }
+  displayFacts(): { logical: Size; physical: Size } {
+    return { logical: { ...this.logical }, physical: this.screenSize() }
   }
 
   private applyScreenSize(sw: number, sh: number) {
@@ -263,7 +291,7 @@ export class DesktopController {
     const doneSet = new Set(doneIndexes.map((n) => Number(n)))
     let activeAssigned = false
     const steps: ComputerPlanStep[] = planTitles.map((title, idx) => {
-      if (doneSet.has(idx) || doneSet.has(idx + 1)) {
+      if (doneSet.has(idx)) {
         return { title: String(title).trim(), state: 'done' as const }
       }
       if (!activeAssigned) {
@@ -373,11 +401,12 @@ export class DesktopController {
         this.restoreStudio()
         break
 
-      case 'stop':
-        this.releasePauseWaiters()
-        this.stopCallback?.(sessionId ?? this.activeSessionId ?? undefined)
-        this.endSession('stopped')
+      case 'stop': {
+        const target = sessionId ?? this.ownerSessionId
+        this.stopCallback?.(target ?? undefined)
+        if (target === this.ownerSessionId) this.finishRun('stopped')
         break
+      }
     }
     return this.state
   }
@@ -385,13 +414,7 @@ export class DesktopController {
   minimizeStudio() {
     try {
       const w = getWindow()
-      if (w && !w.isDestroyed() && !w.isMinimized()) {
-        w.minimize()
-      }
-      const minimized = !!w && !w.isDestroyed() && w.isMinimized()
-      if (!minimized && w && !w.isDestroyed()) {
-        w.minimize()
-      }
+      if (w && !w.isDestroyed() && !w.isMinimized()) w.minimize()
       this.state = { ...this.state, studioMinimized: true }
       floatingHud.show(this.state)
       this.broadcast()
@@ -409,9 +432,7 @@ export class DesktopController {
         w.focus()
       }
       this.state = { ...this.state, studioMinimized: false }
-      if (this.state.status === 'idle' || this.state.status === 'done' || this.state.status === 'error') {
-        floatingHud.hide()
-      }
+      floatingHud.hide()
       this.broadcast()
     } catch (e) {
       log.warn('تعذّر استعادة النافذة', String(e))
@@ -558,13 +579,23 @@ export class DesktopController {
     }
   }
 
-  async ensureNoStuckDialog(): Promise<{ closed: boolean; dialogTitle: string }> {
+  private async dialogNotice(): Promise<string> {
     try {
       const res = await win32Worker.call<any>('ensureNoDialog')
       const r = typeof res?.result === 'string' ? JSON.parse(res.result) : res?.result
-      return { closed: !!r?.closed, dialogTitle: String(r?.dialog ?? '') }
+      return r?.dialog ? ` [⚠ حوار نظام مفتوح في «${String(r.window ?? '')}» — لم يُغلق تلقائياً؛ اقرأ اللقطة وتصرّف فيه]` : ''
     } catch {
-      return { closed: false, dialogTitle: '' }
+      return ''
+    }
+  }
+
+  private async releaseHeldButtons() {
+    if (!this.leftButtonDown) return
+    try {
+      await win32Worker.call('mouseButton', { button: 'left', down: false, x: -1, y: -1 })
+      this.leftButtonDown = false
+    } catch (e) {
+      log.warn('تعذّر إفلات زر الماوس الأيسر', String(e))
     }
   }
 
@@ -648,9 +679,22 @@ export class DesktopController {
     input: ComputerStepInput,
     signal?: AbortSignal,
     capture = true
-  ): Promise<{ summary: string; shot: DesktopShot; blocked?: boolean }> {
+  ): Promise<{ summary: string; shot: DesktopShot }> {
+    try {
+      return await this.runComputerAction(input, signal, capture)
+    } catch (e) {
+      await this.releaseHeldButtons()
+      throw e
+    }
+  }
+
+  private async runComputerAction(
+    input: ComputerStepInput,
+    signal?: AbortSignal,
+    capture = true
+  ): Promise<{ summary: string; shot: DesktopShot }> {
     await this.waitWhilePaused(signal)
-    if (signal?.aborted) throw new Error('أُوقفت العملية')
+    if (signal?.aborted) throw abortError()
 
     const actionStartMs = Date.now()
     const kind = String(input.action || '').trim().toLowerCase()
@@ -659,10 +703,10 @@ export class DesktopController {
 
     if ((kind === 'batch' || Array.isArray(input.steps)) && Array.isArray(input.steps) && input.steps.length > 0) {
       const stepSummaries: string[] = []
-      let lastRes: { summary: string; shot: DesktopShot; blocked?: boolean } | null = null
+      let lastRes: { summary: string; shot: DesktopShot } | null = null
       const steps = input.steps.slice(0, 25)
       for (const [index, sub] of steps.entries()) {
-        if (signal?.aborted) break
+        if (signal?.aborted) throw abortError()
         lastRes = await this.executeComputerAction({ ...sub, steps: undefined }, signal, index === steps.length - 1)
         stepSummaries.push(lastRes.summary.split(' | ')[0] || sub.action)
       }
@@ -818,7 +862,7 @@ export class DesktopController {
       case 'screenshot': {
         const shot = await this.screenshot(true)
         return {
-          summary: `لقطة شاشة 1:1 (${shot.width}×${shot.height}) | المؤشر: (${shot.cursorX}, ${shot.cursorY}) | النافذة النشطة: «${shot.activeTitle || 'سطح المكتب'}»`,
+          summary: `لقطة شاشة (${shot.width}×${shot.height}) | المؤشر: (${shot.cursorX}, ${shot.cursorY}) | النافذة النشطة: «${shot.activeTitle || 'سطح المكتب'}»`,
           shot
         }
       }
@@ -991,6 +1035,7 @@ export class DesktopController {
         const px = target ? target.physX : -1
         const py = target ? target.physY : -1
         recordTrace('ضغط زر الماوس الأيسر باستمرار')
+        this.leftButtonDown = true
         await win32Worker.call('mouseButton', { button: 'left', down: true, x: px, y: py })
         summary = 'ضُغط زر الماوس الأيسر للأسفل'
         break
@@ -1001,6 +1046,7 @@ export class DesktopController {
         const py = target ? target.physY : -1
         recordTrace('إفلات زر الماوس الأيسر')
         await win32Worker.call('mouseButton', { button: 'left', down: false, x: px, y: py })
+        this.leftButtonDown = false
         summary = 'أُفلت زر الماوس الأيسر'
         break
       }
@@ -1022,10 +1068,7 @@ export class DesktopController {
       case 'type': {
         const txt = String(input.text ?? '')
         if (!txt) throw new Error('أمر type يتطلب حقل text غير فارغ.')
-        const dialog = await this.ensureNoStuckDialog()
-        if (dialog.closed) {
-          windowNote += ` [↩ أُغلق حوار عالق: «${dialog.dialogTitle}»] `
-        }
+        windowNote += await this.dialogNotice()
         if (target) {
           const res = await win32Worker.call<{ hit?: Win32HitResult | null }>('click', {
             button: 'left',
@@ -1065,8 +1108,7 @@ export class DesktopController {
           kind === 'hold_key'
             ? Math.min(5000, Math.max(80, Number(input.duration || 0.5) * (Number(input.duration) < 20 ? 1000 : 1)))
             : 25
-        const dialog = await this.ensureNoStuckDialog()
-        if (dialog.closed) windowNote += ` [↩ أُغلق حوار عالق: «${dialog.dialogTitle}»] `
+        windowNote += await this.dialogNotice()
         await win32Worker.call('key', { key: k, holdMs })
         if (input.key && input.text && String(input.text).trim() && input.text !== input.key) {
           const txt = String(input.text)
@@ -1148,7 +1190,7 @@ export class DesktopController {
 
     const hitNote =
       lastHit && (lastHit.name || lastHit.role)
-        ? ` | العنصر تحت المؤشر: [${lastHit.role}${lastHit.name ? ` «${lastHit.name.slice(0, 45)}»` : ''}]`
+        ? ` | النافذة تحت المؤشر: [${lastHit.role}${lastHit.name ? ` «${lastHit.name.slice(0, 45)}»` : ''}]`
         : ''
     const changeNote = delta.changed ? '' : ' | بلا تغيير مرئي على الشاشة'
     const hint = cycle.hint ? `\n${cycle.hint}` : ''
@@ -1221,8 +1263,12 @@ export class DesktopController {
     return launchApplication(appNameOrPath, args, minimizeStudioFirst, () => this.minimizeStudio())
   }
 
+  snapshot(): ComputerState {
+    return { ...this.state, ownerSessionId: this.ownerSessionId }
+  }
+
   broadcast() {
-    send('computer:state', this.state)
+    send('computer:state', { ...this.state, ownerSessionId: this.ownerSessionId })
     if (this.state.studioMinimized || (this.state.status !== 'idle' && this.state.status !== 'done')) {
       floatingHud.pushState(this.state)
     }
@@ -1232,7 +1278,7 @@ export class DesktopController {
     this.stopTicker()
     this.releasePauseWaiters()
     floatingHud.destroy()
-    win32Worker.destroy()
+    void this.releaseHeldButtons().finally(() => win32Worker.destroy())
   }
 }
 

@@ -1,9 +1,10 @@
 import { shell } from 'electron'
-import { execFile, spawn } from 'child_process'
+import { execFile } from 'child_process'
 import { existsSync, readdirSync, statSync } from 'fs'
 import { join } from 'path'
 import { learnApp, learnedApp } from '../agent/agentNotes'
-import { sleep } from '../util'
+import { sleep } from '../util/index'
+import { externalUrlVerdict } from '../util/externalUrl'
 import { APP_ALIASES } from './appAliases'
 
 export function findStartMenuShortcut(query: string): string | null {
@@ -43,7 +44,7 @@ export function findStartMenuShortcut(query: string): string | null {
     }
   }
   for (const r of roots) walk(r, 0)
-  matches.sort((a, b) => b.score - a.score)
+  matches.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
   return matches[0]?.path ?? null
 }
 
@@ -51,6 +52,35 @@ export function appQueryHint(appName: string): string {
   const raw = appName.trim()
   const mapped = APP_ALIASES[raw.toLowerCase()]
   return mapped ?? raw
+}
+
+function quoteArg(arg: string): string {
+  return /[\s"]/.test(arg) ? `"${arg.replace(/"/g, '\\"')}"` : arg
+}
+
+function startWithPowerShell(target: string, args: string[]): Promise<string | null> {
+  const script = args.length
+    ? 'Start-Process -FilePath $env:NT_LAUNCH_TARGET -ArgumentList $env:NT_LAUNCH_ARGS'
+    : 'Start-Process -FilePath $env:NT_LAUNCH_TARGET'
+  return new Promise((resolve) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-Command', script],
+      {
+        windowsHide: true,
+        env: { ...process.env, NT_LAUNCH_TARGET: target, NT_LAUNCH_ARGS: args.map(quoteArg).join(' ') }
+      },
+      (err, _stdout, stderr) => resolve(err ? String(stderr).trim() || err.message : null)
+    )
+  })
+}
+
+async function startTarget(target: string, args: string[]): Promise<string | null> {
+  if (args.length === 0) {
+    const err = await shell.openPath(target)
+    if (!err) return null
+  }
+  return startWithPowerShell(target, args)
 }
 
 export async function launchApplication(
@@ -71,62 +101,31 @@ export async function launchApplication(
   const mapped = APP_ALIASES[lower] ?? raw
 
   const learned = learnedApp(raw)
-  if (learned && existsSync(learned)) {
-    const err = await shell.openPath(learned)
-    if (!err) {
-      return { ok: true, message: `شُغّل التطبيق من مساره المحفوظ في الذاكرة: ${learned}` }
-    }
+  if (learned && existsSync(learned) && !(await startTarget(learned, args))) {
+    return { ok: true, message: `أُرسل أمر تشغيل التطبيق من مساره المحفوظ في الذاكرة: ${learned}` }
   }
 
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(mapped) || /^ms-[a-z0-9-]+:/i.test(mapped)) {
-    await shell.openExternal(mapped)
+    const verdict = externalUrlVerdict(mapped)
+    if (!verdict.ok) return { ok: false, message: `${verdict.reason}: ${mapped}` }
+    await shell.openExternal(verdict.url)
     return { ok: true, message: `فُتح البروتوكول/الرابط: ${mapped}` }
   }
 
-  if (existsSync(mapped)) {
-    const err = await shell.openPath(mapped)
-    if (!err) {
-      learnApp(raw, mapped)
-      return { ok: true, message: `فُتح البرنامج من المسار: ${mapped}` }
-    }
+  if (existsSync(mapped) && !(await startTarget(mapped, args))) {
+    learnApp(raw, mapped)
+    return { ok: true, message: `أُرسل أمر تشغيل البرنامج من المسار: ${mapped}` }
   }
 
   const shortcut = findStartMenuShortcut(raw) || (mapped !== raw ? findStartMenuShortcut(mapped) : null)
-  if (shortcut) {
-    const err = await shell.openPath(shortcut)
-    if (!err) {
-      learnApp(raw, shortcut)
-      return { ok: true, message: `شُغّل التطبيق من قائمة ابدأ: ${shortcut}` }
-    }
+  if (shortcut && !(await startTarget(shortcut, args))) {
+    learnApp(raw, shortcut)
+    return { ok: true, message: `أُرسل أمر تشغيل التطبيق من قائمة ابدأ: ${shortcut}` }
   }
 
-  return await new Promise<{ ok: boolean; message: string }>((resolve) => {
-    try {
-      const child = spawn('cmd.exe', ['/c', 'start', '""', mapped, ...args], {
-        windowsHide: true,
-        detached: true,
-        stdio: 'ignore'
-      })
-      child.on('error', (e) => {
-        resolve({ ok: false, message: `تعذّر تشغيل "${raw}": ${e.message}` })
-      })
-      child.unref()
-      setTimeout(() => {
-        resolve({ ok: true, message: `شُغّل التطبيق: ${mapped}` })
-      }, 80)
-    } catch {
-      execFile(
-        'powershell.exe',
-        ['-NoProfile', '-Command', `Start-Process -FilePath '${mapped.replace(/'/g, "''")}'`],
-        (err) => {
-          if (err)
-            resolve({
-              ok: false,
-              message: `تعذّر العثور على التطبيق "${raw}". جرّب البحث عن مساره أو التحقق من اسمه.`
-            })
-          else resolve({ ok: true, message: `شُغّل التطبيق: ${mapped}` })
-        }
-      )
-    }
-  })
+  const err = await startWithPowerShell(mapped, args)
+  if (err) {
+    return { ok: false, message: `تعذّر تشغيل "${raw}": ${err}. جرّب البحث عن مساره أو التحقق من اسمه.` }
+  }
+  return { ok: true, message: `أُرسل أمر تشغيل التطبيق: ${mapped}. لم يتحقق النظام من ظهور نافذته بعد` }
 }

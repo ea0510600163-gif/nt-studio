@@ -1,6 +1,6 @@
-import { OPENCODE_GO_BASE_URL } from '../../shared/catalogs.ts'
-import { metaFromItem } from '../../shared/modelMeta.ts'
-import type { ModelInfo } from '../../shared/types.ts'
+import { OPENCODE_GO_BASE_URL } from '../../shared/catalogs'
+import { metaFromItem } from '../../shared/modelMeta'
+import type { ModelInfo } from '../../shared/types'
 
 const DEV_URL = 'https://models.dev/api.json'
 const TTL = 10 * 60_000

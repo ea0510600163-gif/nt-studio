@@ -6,7 +6,7 @@ import { join } from 'path'
 const NON_ASCII_RE = /[^\x00-\x7F]/
 const ASCII_PATH_RE = /^[\x20-\x7E]*$/
 
-export const isAsciiPath = (p: string): boolean => ASCII_PATH_RE.test(String(p ?? ''))
+const isAsciiPath = (p: string): boolean => ASCII_PATH_RE.test(String(p ?? ''))
 
 export function needsScriptFile(command: string): boolean {
   const cmd = String(command ?? '')
@@ -38,7 +38,7 @@ interface PowerShellChoice {
   switches: string[]
 }
 
-export function resolveWindowsPowerShell(): PowerShellChoice {
+function resolveWindowsPowerShell(): PowerShellChoice {
   const candidates = [
     'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
     'C:\\Windows\\SysWOW64\\WindowsPowerShell\\v1.0\\powershell.exe',
@@ -65,14 +65,14 @@ function writableDir(dir: string): boolean {
   }
 }
 
-export function pickAsciiTempDir(preferred?: string): string {
+function pickAsciiTempDir(preferred?: string): string {
   const base = preferred || tmpdir()
   if (isAsciiPath(base) && writableDir(base)) return base
   if (writableDir('C:\\Windows\\Temp')) return 'C:\\Windows\\Temp'
   return base
 }
 
-export interface ShellPlan {
+interface ShellPlan {
   file: string
   args: string[]
   cleanup?: () => void
@@ -125,7 +125,7 @@ export function decodeConsoleText(buf: Buffer | string): string {
   }
 }
 
-export interface SafeRunResult {
+interface SafeRunResult {
   code: number
   stdout: string
   stderr: string

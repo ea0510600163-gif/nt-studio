@@ -13,7 +13,7 @@ const MAX_BYTES = 25 * 1024 * 1024
 export const pagesUrl = (login: string, repo: string) => `https://${login.toLowerCase()}.github.io/${repo}/`
 
 export function validateRepoName(name: string): string {
-  if (!/^[A-Za-z0-9._-]{1,100}$/.test(name)) throw new Error('اسم المستودع يقبل الأحرف الإنجليزية والأرقام و . _ - فقط')
+  if (!/^[A-Za-z0-9._-]{1,100}$/.test(name) || /^\.+$/.test(name)) throw new Error('اسم المستودع يقبل الأحرف الإنجليزية والأرقام و . _ - فقط، ولا يكون نقاطاً فقط')
   return name
 }
 

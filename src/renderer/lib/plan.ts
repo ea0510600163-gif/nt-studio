@@ -1,6 +1,6 @@
 import type { TodoItem } from '@shared/types'
 
-export interface PlanProgress {
+interface PlanProgress {
   total: number
   done: number
   doing: number

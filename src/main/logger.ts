@@ -1,4 +1,3 @@
-import { app } from 'electron'
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync, unlinkSync } from 'fs'
 import { join } from 'path'
 
@@ -12,14 +11,18 @@ export function redact(text: string): string {
 }
 
 let dir = ''
+let stdout = false
 const MAX = 2 * 1024 * 1024
 let writeCounter = 0
 
+export function initLogger(userData: string, packaged: boolean): void {
+  dir = join(userData, 'logs')
+  stdout = !packaged
+  try { mkdirSync(dir, { recursive: true }) } catch {}
+}
+
 function file() {
-  if (!dir) {
-    dir = join(app.getPath('userData'), 'logs')
-    mkdirSync(dir, { recursive: true })
-  }
+  if (!dir) return null
   const f = join(dir, 'app.log')
   writeCounter++
   if (writeCounter % 50 === 0) {
@@ -43,8 +46,9 @@ function writeStdout(line: string) {
 
 function write(level: string, msg: string, extra?: unknown) {
   const line = `${new Date().toISOString()} [${level}] ${redact(msg)}${extra !== undefined ? ' ' + redact(safeJson(extra)) : ''}\n`
-  try { appendFileSync(file(), line) } catch {}
-  if (!app.isPackaged) writeStdout(line)
+  const f = file()
+  if (f) { try { appendFileSync(f, line) } catch {} }
+  if (stdout) writeStdout(line)
 }
 
 const safeJson = (x: unknown) => { try { return typeof x === 'string' ? x : JSON.stringify(x) } catch { return String(x) } }

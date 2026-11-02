@@ -154,7 +154,7 @@ test('launchApplication: مسار موجود يُفتح ويُحفظ في الذ
   try {
     const res = await launchApplication(target)
     assert.equal(res.ok, true)
-    assert.match(res.message, /فُتح البرنامج من المسار/)
+    assert.match(res.message, /أُرسل أمر تشغيل البرنامج من المسار/)
     assert.deepEqual(shellCalls[0], ['openPath', target])
   } finally {
     rmSync(base, { recursive: true, force: true })

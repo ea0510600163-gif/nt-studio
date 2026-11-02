@@ -54,12 +54,13 @@ export interface NtApi {
   settings: {
     get(): Promise<Settings>
     set(patch: Partial<Settings>): Promise<Settings>
-    defaults(): Promise<{ studioPrompt: string; agentPrompt: string }>
+    defaults(): Promise<{ studioPrompt: string; agentPrompt: string; workspaceRoot: string }>
   }
   skills: {
     list(): Promise<SkillInfo[]>
-    save(input: { id: string; label: string; description: string; content: string }): Promise<SkillInfo>
+    save(input: { id: string; label: string; labelAr?: string; description: string; descriptionAr?: string; content: string }): Promise<SkillInfo>
     remove(id: string): Promise<void>
+    import(): Promise<{ imported: SkillInfo[]; failed: string[] }>
   }
   projects: {
     list(): Promise<(ProjectInfo & { sessionId: string | null })[]>
@@ -94,14 +95,13 @@ export interface NtApi {
     setSuppressed(v: boolean): Promise<void>
     setDevice(d: DeviceKind): Promise<void>
     reload(): Promise<void>
-    external(): Promise<void>
+    external(): Promise<string | null>
     close(): Promise<void>
     state(): Promise<PreviewState>
   }
   computer: {
     state(): Promise<ComputerState>
     control(action: ComputerControlAction, sessionId?: string): Promise<ComputerState>
-    screenshot(): Promise<{ dataUrl: string; width: number; height: number }>
   }
   window: {
     minimize(): Promise<void>

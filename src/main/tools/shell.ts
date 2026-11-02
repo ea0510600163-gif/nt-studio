@@ -1,4 +1,4 @@
-import { clip, resolvePath, sleep, abortError } from '../util'
+import { clip, resolvePath, sleep, abortError } from '../util/index'
 import { detectUrls, processes } from './processes'
 import { arabicPathAdvice, commandNotFoundAdvice, installNote, powerShellParseAdvice } from './shellAdvice'
 import { Tool, fail, ok, schema } from './types'

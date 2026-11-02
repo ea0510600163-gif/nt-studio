@@ -1,6 +1,6 @@
 import { arch, cpus, release, totalmem } from 'os'
 import { db } from '../store/db'
-import { exec } from '../util'
+import { exec } from '../util/index'
 
 export interface Fingerprint {
   ts: number
@@ -61,7 +61,7 @@ export async function ensureFingerprint(maxAgeMs = 12 * 3600_000): Promise<Finge
 }
 
 export function fingerprintText(fp?: Fingerprint): string {
-  if (!fp) return '(لم تُفحص البيئة بعد: استخدم system_info section=tools)'
+  if (!fp) return '(لم تُفحص البيئة بعد)'
   const have = Object.entries(fp.tools).filter(([, v]) => v).map(([k, v]) => `${k} ${String(v).replace(/^[a-zA-Z .]*?(?=\d)/, '')}`)
   const miss = Object.entries(fp.tools).filter(([, v]) => !v).map(([k]) => k)
   return `${fp.os} ${fp.arch} | ${fp.cpu} | ${fp.ramGB}GB RAM\nمثبّت: ${have.join(', ') || 'لا شيء'}\nغير مثبّت: ${miss.join(', ') || 'لا شيء'}\nمدير الحزم المفضّل: ${fp.packageManager}`

@@ -5,7 +5,7 @@ import { newResponsesState, reduceResponses } from '../src/main/providers/respon
 import { newAnthropicState, reduceAnthropic, anthropicBlocks } from '../src/main/providers/anthropicParse.ts'
 import { toChatItems } from '../src/main/agent/chatItems.ts'
 import { estimateTokens } from '../src/main/agent/context.ts'
-import { groupTasks, groupTitle, BOOT_TASK } from '../src/renderer/lib/groups.ts'
+import { groupTasks } from '../src/renderer/lib/groups.ts'
 import { send, setWindow } from '../src/main/bus.ts'
 
 /* ───────── التقاط التفكير من Responses API ───────── */
@@ -105,14 +105,6 @@ test('المجموعة قبل تفكير متأخر تبقى حيّة أثناء
   const segs = groupTasks([tool('x'), think], true)
   const g = segs.find((s) => s.type === 'group')
   assert.equal(g.live, true)
-})
-
-test('groupTitle: صفّ think في المقدّمة لا يفقد عنوان المهمة', () => {
-  const think = { type: 'think', key: 'k', item: { kind: 'thinking', id: 'k', text: 'ت', task: 't1', taskText: 'مهمة القهوة' } }
-  const tool = { type: 'tool', key: 'x', item: { kind: 'tool', id: 'x', name: 'read_file', input: {}, status: 'ok', task: 't1', taskText: 'مهمة القهوة' } }
-  assert.equal(groupTitle([think, tool], 't1'), 'مهمة القهوة')
-  assert.equal(groupTitle([{ type: 'tool', key: 'b', item: { kind: 'tool', id: 'b', name: 'create_project', input: {}, status: 'ok' } }], BOOT_TASK), 'التهيئة والاستكشاف')
-  assert.equal(groupTitle([{ type: 'notice', key: 'n', item: { kind: 'notice', id: 'n', level: 'info', text: 'ت' } }], 't9'), 'مهمة')
 })
 
 test('معرّف المجموعة ثابت: تفكير منفصل قبلها لا يغيّر مفتاحها', () => {

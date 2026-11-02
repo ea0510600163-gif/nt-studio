@@ -21,7 +21,7 @@ function manualChunks(id: string): string | undefined {
 export default defineConfig({
   main: {
     resolve: { alias },
-    build: { rollupOptions: { external: ['better-sqlite3', 'node-pty'] } }
+    build: { rollupOptions: { external: ['better-sqlite3'] } }
   },
   preload: {
     resolve: { alias }

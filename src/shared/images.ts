@@ -4,12 +4,12 @@ export const MAX_IMAGES = 6
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024
 export const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const
 
-export interface ValidateResult {
+interface ValidateResult {
   ok: ImageAttachment[]
   error?: string
 }
 
-export function base64Bytes(b64: string): number {
+function base64Bytes(b64: string): number {
   if (!b64) return 0
   const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0
   return Math.max(0, Math.floor((b64.length * 3) / 4) - padding)

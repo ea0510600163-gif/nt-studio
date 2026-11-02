@@ -84,7 +84,7 @@ test('عقد لوحة الإيجنت: رسالة النموذج شفافة، ب�
 
 test('عقد المتحكم: بث نصي خفيف بلا صور، والحلقة البصرية موصولة، والشريط العائم بطيف AI مصغّر', () => {
   const controller = read('src/main/desktop/controller.ts')
-  assert.match(controller, /send\('computer:state', this\.state\)/, 'بث الحالة مباشرة بلا صور')
+  assert.match(controller, /send\('computer:state', \{ \.\.\.this\.state, ownerSessionId/, 'بث الحالة مباشرة بلا صور')
   assert.doesNotMatch(controller, /prevFrame|lastFrame|stateForWire/, 'لا صور في سلك الواجهة إطلاقاً')
   assert.match(controller, /cycleGuard/, 'حارس الحلقة البصرية موصول في المتحكم')
   assert.match(controller, /\[loop-guard\]/, 'سجل واضح عند منع التكرار')
@@ -94,7 +94,7 @@ test('عقد المتحكم: بث نصي خفيف بلا صور، والحلقة
   const hud = read('src/main/desktop/floatingHud.ts')
   assert.match(hud, /ai-spin/, 'الحد المتحرك بطيف الذكاء الاصطناعي')
   assert.match(hud, /const w = 480/, 'الشريط أصغر (480×48)')
-  assert.match(hud, /⏹ إيقاف/, 'زر الإيقاف يبقى زراً صريحاً في الشريط')
+  assert.match(hud, /L\('إيقاف', 'Stop'\)/, 'زر الإيقاف يبقى زراً صريحاً في اللغتين')
   assert.match(hud, /class="msg"/, 'رسالة النموذج في مستطيل شفاف')
   assert.doesNotMatch(hud, /d9a45c/, 'لا ذهبي في الشريط العائم')
 })

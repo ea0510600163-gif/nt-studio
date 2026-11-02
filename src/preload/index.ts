@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { EVENT_CHANNELS, type EventChannel, type NtApi } from '../shared/ipc'
+import { isLocalUrl } from '../shared/trusted'
 
 const inv = (ch: string, ...a: unknown[]) => ipcRenderer.invoke(ch, ...a)
 
@@ -19,7 +20,8 @@ const api: NtApi = {
   skills: {
     list: () => inv('skills:list'),
     save: (i) => inv('skills:save', i),
-    remove: (id) => inv('skills:remove', id)
+    remove: (id) => inv('skills:remove', id),
+    import: () => inv('skills:import')
   },
   projects: {
     list: () => inv('projects:list'),
@@ -60,8 +62,7 @@ const api: NtApi = {
   },
   computer: {
     state: () => inv('computer:state'),
-    control: (action, sessionId) => inv('computer:control', action, sessionId),
-    screenshot: () => inv('computer:screenshot')
+    control: (action, sessionId) => inv('computer:control', action, sessionId)
   },
   window: {
     minimize: () => inv('window:minimize'),
@@ -89,4 +90,5 @@ const api: NtApi = {
   }
 }
 
-contextBridge.exposeInMainWorld('nt', api)
+const pageUrl = (globalThis as { location?: { href?: string } }).location?.href ?? ''
+if (isLocalUrl(pageUrl)) contextBridge.exposeInMainWorld('nt', api)
