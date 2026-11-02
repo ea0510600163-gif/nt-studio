@@ -1,7 +1,9 @@
 import { AlertTriangle, X } from 'lucide-react'
 import { useEffect, useId, useRef, useSyncExternalStore } from 'react'
+import { useLang } from '@/lib/i18n'
+import { useOverlayHold } from '@/lib/overlay'
 
-export const FOCUSABLE =
+const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 export function trapDialogFocus(panel: HTMLElement | null, e: KeyboardEvent) {
@@ -70,11 +72,13 @@ export function ConfirmDialogHost() {
 }
 
 function ConfirmPanel({ entry }: { entry: ConfirmEntry }) {
+  const { lang } = useLang()
   const titleId = useId()
   const descId = useId()
   const panel = useRef<HTMLDivElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
   const danger = entry.tone !== 'brass'
+  useOverlayHold()
 
   useEffect(() => {
     const restore = document.activeElement as HTMLElement | null
@@ -111,10 +115,10 @@ function ConfirmPanel({ entry }: { entry: ConfirmEntry }) {
             <h2 id={titleId} className="font-display t-lg font-bold">{entry.title}</h2>
             <p id={descId} className="t-sm mt-1 whitespace-pre-line text-mute">{entry.message}</p>
           </div>
-          <button className="icon-btn -me-1 -mt-1 shrink-0" onClick={() => answer(false)} aria-label="إغلاق"><X size={16} /></button>
+          <button className="icon-btn -me-1 -mt-1 shrink-0" onClick={() => answer(false)} aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}><X size={16} /></button>
         </div>
         <div className="mt-4 flex justify-end gap-2">
-          <button ref={cancel} className="btn btn-ghost" onClick={() => answer(false)}>إلغاء</button>
+          <button ref={cancel} className="btn btn-ghost" onClick={() => answer(false)}>{lang === 'ar' ? 'إلغاء' : 'Cancel'}</button>
           <button className={`btn ${danger ? 'btn-danger' : 'btn-brass'}`} onClick={() => answer(true)}>{entry.confirmLabel}</button>
         </div>
       </div>

@@ -1,4 +1,6 @@
 import { db } from '../store/db'
+import { log } from '../logger'
+import { errMsg } from '../util/index'
 import {
   addJournal,
   addNote,
@@ -21,7 +23,8 @@ function load(): LongTermStore {
     let raw: unknown
     try {
       raw = db().get<unknown>('kv', KEY)
-    } catch {
+    } catch (e) {
+      log.warn('تعذّرت قراءة الذاكرة الدائمة', errMsg(e))
       raw = null
     }
     cache = normalizeStore(raw)
@@ -32,7 +35,9 @@ function load(): LongTermStore {
 function persist(): void {
   try {
     db().put('kv', KEY, load())
-  } catch {}
+  } catch (e) {
+    log.warn('تعذّر حفظ الذاكرة الدائمة', errMsg(e))
+  }
 }
 
 export function rememberNote(kind: NoteKind, text: string, pinned = false): AddNoteResult | null {

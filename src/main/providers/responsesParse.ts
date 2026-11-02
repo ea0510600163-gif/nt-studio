@@ -1,8 +1,8 @@
-export type ResponsesCall = { id: string; name: string; args: string }
+type ResponsesCall = { id: string; name: string; args: string }
 
-import type { LlmUsage } from './types.ts'
+import type { LlmUsage } from './types'
 
-export interface ResponsesState {
+interface ResponsesState {
   text: string
   calls: Map<number, ResponsesCall>
   usage: LlmUsage
@@ -25,7 +25,7 @@ function setError(st: ResponsesState, msg: unknown): void {
   st.retryable = RETRYABLE.test(s)
 }
 
-export function reduceResponses(st: ResponsesState, j: any, onText: (s: string) => void, onThinking?: (s: string) => void): void {
+export function reduceResponses(st: ResponsesState, j: any, onText: (s: string) => void, onThinking?: (s: string) => void, onToolStart?: (id: string, name: string) => void): void {
   const type = j?.type
   if (type === 'error') {
     setError(st, j.message ?? j.error?.message ?? j.error ?? 'خطأ غير معروف')
@@ -48,7 +48,9 @@ export function reduceResponses(st: ResponsesState, j: any, onText: (s: string) 
   if (type === 'response.output_item.added') {
     if (j.item?.type === 'function_call') {
       const idx = j.output_index ?? st.calls.size
-      st.calls.set(idx, { id: j.item.call_id || j.item.id || '', name: j.item.name || '', args: j.item.arguments || '' })
+      const id = j.item.call_id || j.item.id || ''
+      st.calls.set(idx, { id, name: j.item.name || '', args: j.item.arguments || '' })
+      if (id && j.item.name) onToolStart?.(id, j.item.name)
     }
     return
   }
@@ -63,7 +65,8 @@ export function reduceResponses(st: ResponsesState, j: any, onText: (s: string) 
     if (j.item?.type === 'function_call') {
       const idx = j.output_index ?? 0
       const cur = st.calls.get(idx) ?? { id: '', name: '', args: '' }
-      st.calls.set(idx, { id: j.item.call_id || j.item.id || cur.id, name: j.item.name || cur.name, args: j.item.arguments ?? cur.args })
+      const args = typeof j.item.arguments === 'string' && j.item.arguments.length ? j.item.arguments : cur.args
+      st.calls.set(idx, { id: j.item.call_id || j.item.id || cur.id, name: j.item.name || cur.name, args })
     }
     return
   }

@@ -1,12 +1,14 @@
 import { existsSync } from 'fs'
 import { isAbsolute } from 'path'
 import { send } from '../bus'
-import { preview } from '../preview'
-import { clip, resolvePath } from '../util'
-import { Tool, fail, ok, schema } from './types'
+import { preview } from '../preview/index'
+import { clip, resolvePath } from '../util/index'
+import { Tool, ToolContext, fail, ok, schema } from './types'
 
-function need(): string | null {
+function need(ctx: ToolContext): string | null {
   if (!preview.isOpen()) return 'المعاينة غير مفتوحة. افتح صفحة عبر web_open أولاً.'
+  const conflict = preview.conflictFor(ctx.sessionId)
+  if (conflict) return conflict
   send('ui:focus', 'preview')
   return null
 }
@@ -18,13 +20,13 @@ export const uploadTools: Tool[] = [
     name: 'browser_upload',
     phase: 'acting',
     description:
-      'Upload local file(s) into a file input on the open preview page (e.g. attach post images when publishing). Works even when the input is visually hidden. Select the input by ref (from browser_snapshot), CSS selector, or visible text.',
+      'Upload one local file into a file input on the open preview page (e.g. attach a post image when publishing). Works even when the input is visually hidden. Select the input by ref (from browser_snapshot), CSS selector, or visible text.',
     schema: schema(
       {
         ref: { type: 'number', description: 'رقم العنصر من browser_snapshot' },
         selector: { type: 'string', description: 'CSS selector لحقل input[type=file]' },
         text: { type: 'string', description: 'نص ظاهر قرب حقل الرفع' },
-        paths: { type: 'string', description: 'مسار ملف واحد (مطلق أو نسبي لمجلد العمل)' }
+        paths: { type: 'string', description: 'Path to the file (absolute or relative to the workspace)' }
       },
       ['paths']
     ),
@@ -36,7 +38,7 @@ export const uploadTools: Tool[] = [
 
       if (i.ref == null && !i.selector && !i.text) return fail('حدّد حقل الرفع عبر ref أو selector أو text.')
 
-      const n = need()
+      const n = need(ctx)
       if (n) return fail(n)
       const wc = preview.wc
       if (!wc) return fail('المعاينة غير مفتوحة. افتح صفحة عبر web_open أولاً ثم أعد المحاولة.')

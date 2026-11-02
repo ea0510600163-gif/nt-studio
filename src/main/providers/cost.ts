@@ -1,5 +1,5 @@
-import type { ModelCost } from '../../shared/types.ts'
-import type { LlmUsage } from './types.ts'
+import type { ModelCost } from '../../shared/types'
+import type { LlmUsage } from './types'
 
 const MILLION = 1_000_000
 

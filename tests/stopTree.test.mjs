@@ -1,13 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { abortable, abortError } from '../src/main/util.ts'
+import { abortable, abortError } from '../src/main/util/index.ts'
 
 // إيقاف OpenCode-style: الإلغاء الفوري لكل عملية (لا ينتظر المهلة).
 // ملاحظة: session.ts لا تُستورد هنا لأن Node strip-only لا يدعم parameter
 // properties — سلوك linkChild/abortAll مغطى بـ typecheck والمراجعة اليدوية.
 
-test('abortable يمرّر النجاح بلا إشارة', async () => {
-  assert.equal(await abortable(Promise.resolve(7)), 7)
+test('abortable يمرّر النجاح مع إشارة حية', async () => {
+  assert.equal(await abortable(Promise.resolve(7), new AbortController().signal), 7)
 })
 
 test('abortable يرفض فوراً إن كانت الإشارة مجهَضة مسبقاً', async () => {

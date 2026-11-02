@@ -7,11 +7,11 @@ const KIND_LABEL: Record<NoteKind, string> = { user: 'المستخدم', machine
 export const memoryTools: Tool[] = [
   {
     name: 'memory',
-    parallel: true,
     description:
       'Your permanent long-term memory (survives restarts and new sessions; the saved notes are shown to you in the LONG-TERM MEMORY section of the system prompt). ' +
       'action="remember": save one short, concrete fact (kind: "user" = user preferences/facts, "machine" = where things are on this PC and how apps behave, "lesson" = a trick that worked or a mistake to avoid). ' +
-      'pinned=true only for what must never be forgotten. action="recall": search notes by keywords (empty query = most recent). action="forget": delete a note by id (e.g. "n3") or by a distinctive part of its text. action="list": show recent notes.',
+      'pinned=true only for what must never be forgotten. action="recall": search notes by keywords (empty query = most recent). action="forget": delete a note by id (e.g. "n3") or by a distinctive part of its text. action="list": show recent notes. ' +
+      'This is the cross-session notebook, a different store from the memory_read/memory_write tools, which access the current project\'s .agent files (PROJECT.md, TODO.md, memory.json key-value facts) or global key-value preferences.',
     schema: schema(
       {
         action: { type: 'string', enum: ['remember', 'recall', 'forget', 'list'], description: 'Memory operation' },

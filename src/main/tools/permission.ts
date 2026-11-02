@@ -1,7 +1,8 @@
 import { existsSync } from 'fs'
 import type { ApprovalRequest, PermissionMode } from '@shared/types'
 import { getWindow, send } from '../bus'
-import { clip, resolvePath, uid } from '../util'
+import { clip, resolvePath, uid } from '../util/index'
+import { isSensitivePath } from '../util/sensitive'
 
 export const DENIED = 'رفض المستخدم تنفيذ هذا الإجراء'
 
@@ -9,22 +10,25 @@ interface RiskVerdict {
   risky: boolean
   reason: string
   destructive: boolean
+  critical: boolean
 }
 
-const SAFE: RiskVerdict = { risky: false, reason: '', destructive: false }
+const SAFE: RiskVerdict = { risky: false, reason: '', destructive: false, critical: false }
 
 const PATH_KEYS: Record<string, string[]> = {
   read_file: ['path', 'paths'],
   write_file: ['path'],
   edit_file: ['path'],
   delete_path: ['path'],
+  worktree_remove: ['path'],
   move_path: ['from', 'to'],
   verify_file: ['path'],
+  grep: ['path'],
+  list_dir: ['path'],
+  make_dir: ['path'],
+  glob: ['path', 'pattern'],
   browser_upload: ['paths']
 }
-
-const SENSITIVE =
-  /(^|[\\/])\.env(\.|$)|(^|[\\/]|\.)id_(rsa|dsa|ecdsa|ed25519)$|\.(pem|key|pfx|p12|jks|keystore|snk)$|(^|[\\/])(passwords?|passwd|secrets?|credentials?|\.netrc|\.npmrc|\.pgpass|\.git-credentials|\.htpasswd)(\.|$)/i
 
 const SYSTEM_PROCESS =
   /\b(system|csrss|wininit|winlogon|lsass|services|smss|svchost|dwm|explorer|msdtc|fontdrvhost|wudfhost|registry|searchhost|sihost|taskhostw|ctfmon|spoolsv|wmiprvse|audiodg)\b/i
@@ -36,12 +40,17 @@ interface CommandRule {
 
 const COMMAND_RULES: CommandRule[] = [
   { re: /\breg(?:istry)?\s+(?:delete|remove)\b|\bremove-itemproperty\b|\bclear-itemproperty\b/i, reason: 'حذف قيم أو مفاتيح من تسجيل النظام' },
+  { re: /\breg(?:istry)?\s+(?:add|import|restore|save)\b|\bset-itemproperty\b.*\bhklm\b|\bnew-itemproperty\b.*\bhklm\b/i, reason: 'تعديل تسجيل النظام على مستوى الجهاز' },
   { re: /\bformat-volume\b|\bformat(?:\.com)?\s+[a-z]:/i, reason: 'تهيئة قرص أو وحدة تخزين' },
   { re: /\bdiskpart\b/i, reason: 'تعديل تقسيم الأقراص' },
   { re: /\bbcdedit\b/i, reason: 'تعديل إعدادات الإقلاع' },
   { re: /\bshutdown\b|\brestart-computer\b|\bstop-computer\b/i, reason: 'إيقاف الجهاز أو إعادة تشغيله' },
-  { re: /\bstop-service\b|\bdisable-windowsoptionalfeature\b/i, reason: 'إيقاف خدمة أو ميزة من مزايا ويندوز' },
-  { re: /\bremove-item\b|\brm\b|\bdel\b|\berase\b|\brmdir\b|\brd\b/i, reason: 'حذف ملفات أو مجلدات' }
+  { re: /\b(?:stop|set)-service\b|\b(?:enable|disable)-windowsoptionalfeature\b|\bset-executionpolicy\b|\b(?:sc(?:\.exe)?\s+config)\b/i, reason: 'تعديل خدمة أو سياسة أو ميزة من مزايا ويندوز' },
+  { re: /\b(?:net\s+(?:user|localgroup)\b.*\/(?:add|delete)|new-localuser\b|remove-localuser\b|add-localgroupmember\b|remove-localgroupmember\b)/i, reason: 'تعديل حسابات المستخدمين أو مجموعاتهم' },
+  { re: /\b(?:start-process\b[^\r\n]*\b-verb\s+runas\b|runas(?:\.exe)?\b)/i, reason: 'طلب تشغيل بصلاحيات مرتفعة' },
+  { re: /\bremove-item\b|\brm\b|\bdel\b|\berase\b|\brmdir\b|\brd\b|\bri\b|\bclear-content\b|\bclear-item\b|::delete\s*\(/i, reason: 'حذف ملفات أو مجلدات أو إفراغ محتواها' },
+  { re: /\bgit\s+(?:reset\s+--hard|checkout\s+--\s|clean\b.*\s-\w*f|push\b.*\s--force)/i, reason: 'إلغاء تغييرات Git أو حذف ملفات غير متتبعة أو كتابة فوق الفرع البعيد' },
+  { re: /\bgit\s+push\b|\bnpm\s+publish\b|\bcurl(?:\.exe)?\b[^\r\n]*(?:\s-(?:T|F|d|D)\b|\s--(?:upload-file|form|data(?:-binary)?))|\binvoke-(?:webrequest|restmethod)\b[^\r\n]*(?:-method\s+(?:post|put|patch)|-infile\b|-body\b)|\b(?:scp|sftp|azcopy)\b/i, reason: 'رفع بيانات أو نشرها إلى خدمة خارجية' }
 ]
 
 const KILL_RE = /\bstop-process\b|\btaskkill\b|\bkill\b/i
@@ -49,10 +58,12 @@ const KILL_RE = /\bstop-process\b|\btaskkill\b|\bkill\b/i
 function commandRisk(command: string): RiskVerdict {
   if (!command.trim()) return SAFE
   if (KILL_RE.test(command) && SYSTEM_PROCESS.test(command))
-    return { risky: true, reason: 'إنهاء عملية نظام حرجة', destructive: true }
+    return { risky: true, reason: 'إنهاء عملية نظام حرجة', destructive: true, critical: true }
   if (/set-itemproperty/i.test(command) && /\bhklm\b/i.test(command))
-    return { risky: true, reason: 'تعديل تسجيل النظام على مستوى الجهاز (HKLM)', destructive: true }
-  for (const rule of COMMAND_RULES) if (rule.re.test(command)) return { risky: true, reason: rule.reason, destructive: true }
+    return { risky: true, reason: 'تعديل تسجيل النظام على مستوى الجهاز (HKLM)', destructive: true, critical: true }
+  for (const rule of COMMAND_RULES) if (rule.re.test(command)) return { risky: true, reason: rule.reason, destructive: true, critical: true }
+  if (isSensitivePath(command))
+    return { risky: true, reason: 'أمر يلمس ملفاً حساساً (مفاتيح أو أسرار أو كلمات سر)', destructive: false, critical: true }
   return SAFE
 }
 
@@ -67,7 +78,7 @@ function pathStrings(args: Record<string, unknown>, keys: string[]): string[] {
 }
 
 function sensitiveHit(args: Record<string, unknown>, tool: string): string | null {
-  for (const p of pathStrings(args, PATH_KEYS[tool] ?? [])) if (SENSITIVE.test(p)) return p
+  for (const p of pathStrings(args, PATH_KEYS[tool] ?? [])) if (isSensitivePath(p)) return p
   return null
 }
 
@@ -81,17 +92,29 @@ function assess(toolName: string, args: unknown, cwd?: string): RiskVerdict {
   const a = (args ?? {}) as Record<string, unknown>
   if (toolName === 'run_command') return commandRisk(String(a.command ?? ''))
   if (toolName === 'delete_path')
-    return { risky: true, reason: `حذف نهائي لا يمكن التراجع عنه: ${resolved(a, 'path', cwd)}`, destructive: true }
+    return { risky: true, reason: `حذف نهائي لا يمكن التراجع عنه: ${resolved(a, 'path', cwd)}`, destructive: true, critical: true }
+  if (toolName === 'worktree_remove')
+    return { risky: true, reason: `إزالة قسرية لمجلد worktree مع تجاهل تغييراته غير المحفوظة: ${resolved(a, 'path', cwd)}`, destructive: true, critical: true }
+  if (toolName === 'skill_delete')
+    return { risky: true, reason: `حذف مهارة نهائياً من مكتبة التطبيق: ${String(a.id ?? '')}`, destructive: true, critical: true }
+  if (toolName === 'memory' && String(a.action ?? '') === 'forget')
+    return { risky: true, reason: `حذف ملاحظات من الذاكرة الدائمة: ${String(a.query ?? '')}`, destructive: true, critical: true }
+  if (toolName === 'system_info' && String(a.section ?? '') === 'env')
+    return { risky: true, reason: 'قراءة متغيرات البيئة قد تكشف أسراراً أو مفاتيح', destructive: false, critical: true }
   const secret = sensitiveHit(a, toolName)
-  if (secret) return { risky: true, reason: `ملف حساس (مفاتيح أو أسرار أو كلمات سر): ${secret}`, destructive: false }
+  if (secret) return { risky: true, reason: `ملف حساس (مفاتيح أو أسرار أو كلمات سر): ${secret}`, destructive: false, critical: true }
   if (toolName === 'write_file' && !a.append) {
     const p = resolved(a, 'path', cwd)
-    if (p && existsSync(p)) return { risky: true, reason: `استبدال محتوى ملف موجود بالكامل: ${p}`, destructive: false }
+    if (p && existsSync(p)) return { risky: true, reason: `استبدال محتوى ملف موجود بالكامل: ${p}`, destructive: false, critical: false }
+  }
+  if (toolName === 'move_path') {
+    const dest = resolved(a, 'to', cwd)
+    if (dest && existsSync(dest)) return { risky: true, reason: `استبدال ملف موجود بالنقل فوقه: ${dest}`, destructive: false, critical: false }
   }
   if (toolName === 'publish_site')
-    return { risky: true, reason: `نشر عام على الإنترنت عبر مستودع GitHub باسم «${String(a.repo ?? '')}»`, destructive: false }
+    return { risky: true, reason: `نشر عام على الإنترنت عبر مستودع GitHub باسم «${String(a.repo ?? '')}»`, destructive: false, critical: true }
   if (toolName === 'browser_upload')
-    return { risky: true, reason: 'رفع ملف من هذا الجهاز إلى صفحة ويب خارجية', destructive: false }
+    return { risky: true, reason: 'رفع ملف من هذا الجهاز إلى صفحة ويب خارجية', destructive: false, critical: true }
   return SAFE
 }
 
@@ -104,10 +127,17 @@ export function isDestructive(toolName: string, args: unknown, cwd?: string): bo
   return assess(toolName, args, cwd).destructive
 }
 
+export function isCritical(toolName: string, args: unknown, cwd?: string): boolean {
+  return assess(toolName, args, cwd).critical
+}
+
 export function describeTarget(toolName: string, args: unknown, cwd?: string): string {
   const a = (args ?? {}) as Record<string, unknown>
   if (toolName === 'run_command') return clip(String(a.command ?? ''), 600, 0.7)
   if (toolName === 'publish_site') return `المجلد «${String(a.dir ?? '')}» ← المستودع «${String(a.repo ?? '')}»`
+  if (toolName === 'system_info') return String(a.section ?? '')
+  if (toolName === 'skill_delete') return String(a.id ?? '')
+  if (toolName === 'memory' && String(a.action ?? '') === 'forget') return String(a.query ?? '')
   const paths = pathStrings(a, PATH_KEYS[toolName] ?? [])
   if (paths.length) return clip(paths.map((p) => (cwd ? resolvePath(cwd, p) : p)).join(' ، '), 500, 0.7)
   return ''
@@ -124,7 +154,7 @@ function windowAlive(): boolean {
   return !!w && !w.isDestroyed() && !w.webContents.isDestroyed()
 }
 
-export function requestApproval(
+function requestApproval(
   sessionId: string,
   toolName: string,
   args: unknown,
@@ -150,13 +180,13 @@ export function requestApproval(
       tool: toolName,
       target: describeTarget(toolName, args, cwd),
       reason,
-      danger: isDestructive(toolName, args, cwd)
+      danger: isDestructive(toolName, args, cwd) || isCritical(toolName, args, cwd)
     }
     send('permission:request', req)
   })
 }
 
-export interface GateOptions {
+interface GateOptions {
   permissionMode: PermissionMode
   sessionId: string
   toolName: string
@@ -167,9 +197,9 @@ export interface GateOptions {
 }
 
 export async function gateTool(o: GateOptions): Promise<string | null> {
-  if (o.permissionMode === 'full') return null
   const verdict = assess(o.toolName, o.args, o.cwd)
   if (!verdict.risky) return null
+  if (o.permissionMode === 'full' && !verdict.critical) return null
   o.setPhase?.('waiting')
   const approved = await requestApproval(o.sessionId, o.toolName, o.args, verdict.reason, o.cwd, o.signal)
   o.setPhase?.('acting')

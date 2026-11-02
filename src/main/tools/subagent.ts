@@ -3,11 +3,13 @@ import { FALLBACK_ATTEMPTS, LIMITS, PRIMARY_ATTEMPTS, idleMsForAttempt } from '.
 import { log } from '../logger'
 import { callLlm } from '../providers/llm'
 import { addCost } from '../providers/cost'
-import { opencodeSessionKey } from '../providers/opencode/headers'
+import { opencodeSessionKey } from '../providers/opencode/sessionKey'
 import { withRetry } from '../providers/retry'
 import { Block, LlmError, Msg } from '../providers/types'
 import { resolveModel } from '../store/providers'
-import { abortError, abortable, clip, errMsg, isAbort } from '../util'
+import { abortError, clip, errMsg, isAbort } from '../util/index'
+import { pickModelRef } from '../agent/modelRef'
+import { executeTool } from '../agent/toolExecutor'
 import { getSession } from '../agent/session'
 import { getTool, toSchemas } from './registry'
 import { Tool, fail, ok, schema } from './types'
@@ -115,9 +117,13 @@ export const subagentTools: Tool[] = [
       if (!taskPrompt) return fail('حقل prompt مطلوب لتوجيه الوكيل الفرعي.')
 
       const settings = ctx.settings()
-      const primary = resolveModel(settings.defaultModel)
+      const owner = getSession(ctx.sessionId)
+      const primary = pickModelRef([owner?.model, settings.defaultModel], resolveModel)
       if (!primary) return fail('لا يوجد نموذج متاح لتشغيل الوكيل الفرعي.')
-      const fallback = resolveModel(settings.fallbackModel)
+      if (!primary.provider.apiKey && !/localhost|127\.0\.0\.1/.test(primary.provider.baseUrl))
+        return fail(`مفتاح API غير محفوظ للمزود «${primary.provider.name}».`)
+      const fallbackTarget = resolveModel(settings.fallbackModel)
+      const fallback = fallbackTarget && (fallbackTarget.provider.apiKey || /localhost|127\.0\.0\.1/.test(fallbackTarget.provider.baseUrl)) ? fallbackTarget : null
 
       const allowedSet = kind === 'explore' ? EXPLORE_TOOLS : EXECUTE_TOOLS
       const allSchemas = toSchemas(
@@ -132,7 +138,6 @@ export const subagentTools: Tool[] = [
       const maxSteps = kind === 'explore' ? 15 : 25
       const sessionKey = opencodeSessionKey(primary.provider.id, ctx.project()?.id ?? null)
 
-      const owner = getSession(ctx.sessionId)
       const child = owner?.linkChild()
       const sig = child?.signal ?? ctx.signal
 
@@ -215,18 +220,11 @@ export const subagentTools: Tool[] = [
               return
             }
             const t0 = Date.now()
-            try {
-              const r = await abortable(tool.run(u.input ?? {}, { ...ctx, callId: undefined, signal: sig }), sig)
-              const ms = Date.now() - t0
-              trace.push(`${r.isError ? '✗' : '✓'} ${u.name}${arg ? ` · ${arg}` : ''} (${ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`})`)
-              emitProgress()
-              results.set(u.id, { content: clip(r.content, 30_000), isError: r.isError })
-            } catch (e) {
-              if (isAbort(e)) throw e
-              trace.push(`✗ ${u.name}: ${errMsg(e)}`)
-              emitProgress()
-              results.set(u.id, { content: `خطأ: ${errMsg(e)}`, isError: true })
-            }
+            const r = await executeTool(tool, u.input, { ...ctx, signal: sig }, u.id)
+            const ms = Date.now() - t0
+            trace.push(`${r.isError ? '✗' : '✓'} ${u.name}${arg ? ` · ${arg}` : ''} (${ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`})`)
+            emitProgress()
+            results.set(u.id, { content: clip(r.content, 30_000), isError: r.isError })
           }
 
           const allParallel = uses.every((u) => !!getTool(u.name)?.parallel)

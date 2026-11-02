@@ -3,8 +3,8 @@ import { join } from 'path'
 import { pathToFileURL } from 'url'
 import { send } from '../bus'
 import { isAppPort } from '../ports'
-import { preview, waitForPort } from '../preview'
-import { clip, resolvePath, sleep } from '../util'
+import { preview, waitForPort } from '../preview/index'
+import { clip, resolvePath, sleep } from '../util/index'
 import { Tool, ToolContext, fail, ok, schema } from './types'
 
 const SNAPSHOT_JS = `(() => {
@@ -81,8 +81,10 @@ function resolverJs(spec: Record<string, unknown>): string {
 })()`
 }
 
-function need(_ctx: ToolContext): string | null {
+function need(ctx: ToolContext): string | null {
   if (!preview.isOpen()) return 'المعاينة غير مفتوحة. افتح صفحة أولاً عبر web_open (للويب العام) أو preview_open (لمنفذ/مسار محلي)، ثم أعد المحاولة.'
+  const conflict = preview.conflictFor(ctx.sessionId)
+  if (conflict) return conflict
   send('ui:focus', 'preview')
   return null
 }
@@ -123,7 +125,7 @@ export const browserTools: Tool[] = [
   {
     name: 'preview_open',
     phase: 'acting',
-    description: 'Open the live preview pane on this machine for a local TCP port, URL, or local HTML file/folder path; the page is rendered in the studio pane and exists only while its local server runs.',
+    description: 'Open the live preview pane on this machine for a local TCP port, URL, or local HTML file/folder path; the page is rendered in the studio pane. A port or URL page exists only while its server runs; a local file is read from disk directly.',
     schema: schema({
       port: { type: 'number', description: 'Local TCP port to wait for and load' },
       url: { type: 'string', description: 'HTTP/HTTPS URL or localhost:PORT' },
@@ -177,6 +179,8 @@ export const browserTools: Tool[] = [
           url = pathToFileURL(p).href
         }
       } else return fail('حدّد port أو url أو path.')
+      const conflict = preview.claim(ctx.sessionId)
+      if (conflict) return fail(conflict)
       const r = await preview.load(url, 25000, ctx.signal)
       const logs = preview.getLogs()
       const errs = logs.console.filter((c) => c.level === 'error')
@@ -188,7 +192,7 @@ export const browserTools: Tool[] = [
   {
     name: 'preview_reload',
     phase: 'testing',
-    description: 'Hard-reload the preview ignoring the browser cache (use after changes if HMR did not refresh).',
+    description: 'Hard-reload the preview ignoring the browser cache.',
     schema: schema({}),
     async run(_i, ctx) {
       const n = need(ctx)
@@ -201,14 +205,15 @@ export const browserTools: Tool[] = [
     name: 'preview_close',
     description: 'Close the preview panel.',
     schema: schema({}),
-    async run() {
+    async run(_i, ctx) {
+      const conflict = preview.conflictFor(ctx.sessionId)
+      if (conflict) return fail(conflict)
       preview.close()
       return ok('أُغلقت المعاينة.')
     }
   },
   {
     name: 'browser_screenshot',
-    parallel: true,
     phase: 'testing',
     description: 'Capture a screenshot of the open live preview. Open menus and dialogs are dismissed (Escape) before the capture unless keep_open=true.',
     schema: schema({ keep_open: { type: 'boolean', description: 'Keep open menus/overlays instead of dismissing them before capture' } }),
@@ -226,7 +231,6 @@ export const browserTools: Tool[] = [
   },
   {
     name: 'browser_snapshot',
-    parallel: true,
     phase: 'testing',
     description: 'Read a structured text snapshot of the preview page: title, headings, visible text, and interactive elements numbered as [ref]. Open menus and dialogs are dismissed (Escape) before the snapshot unless keep_open=true.',
     schema: schema({ keep_open: { type: 'boolean', description: 'Keep open menus/overlays instead of dismissing them' } }),
@@ -290,7 +294,7 @@ export const browserTools: Tool[] = [
   {
     name: 'browser_press',
     phase: 'testing',
-    description: 'Press a keyboard key on the page: Enter, Escape, Tab, Space, ArrowUp/Down/Left/Right, or a single character (w a s d). hold_ms keeps the key down (for game controls). Use repeat to press several times.',
+    description: 'Press a keyboard key on the page: Enter, Escape, Tab, Space, ArrowUp/Down/Left/Right, or a single character (w a s d). hold_ms keeps the key down (for game controls); repeat presses it several times.',
     schema: schema({ key: { type: 'string' }, hold_ms: { type: 'number' }, repeat: { type: 'number' } }, ['key']),
     async run(i, ctx) {
       const n = need(ctx)
@@ -326,7 +330,6 @@ export const browserTools: Tool[] = [
   },
   {
     name: 'browser_wait',
-    parallel: true,
     phase: 'testing',
     description: 'Wait for a CSS selector or visible text to appear (timeout_ms default 8000), or just sleep for ms.',
     schema: schema({ selector: { type: 'string' }, text: { type: 'string' }, ms: { type: 'number' }, timeout_ms: { type: 'number' } }),
@@ -353,10 +356,11 @@ export const browserTools: Tool[] = [
   },
   {
     name: 'browser_console',
-    parallel: true,
     description: 'Read Console messages (errors/warnings/logs) and failed network requests for the current page. clear=true empties the buffers afterwards.',
     schema: schema({ clear: { type: 'boolean' }, level: { type: 'string', enum: ['all', 'error', 'warn'] } }),
-    async run(i) {
+    async run(i, ctx) {
+      const conflict = preview.conflictFor(ctx.sessionId)
+      if (conflict) return fail(conflict)
       const l = preview.getLogs(!!i.clear)
       const f = l.console.filter((c) => (i.level === 'error' ? c.level === 'error' : i.level === 'warn' ? c.level === 'error' || c.level === 'warn' : true))
       const txt = f.slice(-40).map((c) => `[${c.level}] ${c.text}  (${c.source})`).join('\n')
@@ -365,7 +369,6 @@ export const browserTools: Tool[] = [
   },
   {
     name: 'browser_resize',
-    parallel: true,
     phase: 'testing',
     description: 'Switch the preview viewport: mobile (390px), tablet (820px) or desktop (full width).',
     schema: schema({ device: { type: 'string', enum: ['mobile', 'tablet', 'desktop'] } }, ['device']),
@@ -380,7 +383,6 @@ export const browserTools: Tool[] = [
   },
   {
     name: 'browser_eval',
-    parallel: true,
     phase: 'testing',
     description: 'Evaluate a JavaScript expression in the page and return the JSON result (read game state, computed styles, DOM facts). Wrap statements in an IIFE.',
     schema: schema({ js: { type: 'string' } }, ['js']),
@@ -397,7 +399,6 @@ export const browserTools: Tool[] = [
   },
   {
     name: 'browser_audit',
-    parallel: true,
     phase: 'testing',
     description: 'Run an automated DOM/layout/asset health audit on the open preview page (broken images/links/fonts, horizontal overflow, console/network errors).',
     schema: schema({}),

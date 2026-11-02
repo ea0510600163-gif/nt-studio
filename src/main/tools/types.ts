@@ -1,5 +1,6 @@
 import type { FileDiff, ModelInfo, Phase, ProjectInfo, Settings, TodoItem } from '@shared/types'
 import type { ImageData } from '../providers/types'
+import type { GitOutcome } from '../workspace/projects'
 
 export interface ToolResult {
   content: string
@@ -29,13 +30,13 @@ export interface Tool {
   description: string
   schema: Record<string, unknown>
   parallel?: boolean
-  needsProject?: boolean
   phase?: Phase
   run(input: any, ctx: ToolContext): Promise<ToolResult>
 }
 
 export const ok = (content: string, images?: ImageData[], diff?: FileDiff): ToolResult => ({ content, images, diff })
 export const fail = (content: string): ToolResult => ({ content, isError: true })
+export const gitResult = (r: GitOutcome): ToolResult => (r.code === 0 ? ok(r.text) : fail(r.text))
 
 type Prop = { type: string; description?: string; enum?: string[]; items?: unknown; properties?: unknown }
 
@@ -43,13 +44,23 @@ export function schema(props: Record<string, Prop>, required: string[] = []) {
   return { type: 'object', properties: props, required, additionalProperties: false }
 }
 
-interface SchemaProp {
+type SchemaProp = {
   type?: string | string[]
   description?: string
   enum?: unknown[]
-  items?: unknown
-  properties?: Record<string, unknown>
+  items?: SchemaProp
+  properties?: Record<string, SchemaProp>
+  required?: string[]
+  additionalProperties?: boolean
 }
+
+type Issue = { path: string; line: string }
+
+const kindOf = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v)
+const isObject = (v: unknown): v is Record<string, unknown> => kindOf(v) === 'object'
+const rootOf = (path: string) => path.split(/[.[]/, 1)[0]
+const NUMERIC_STRING = (v: unknown): boolean => typeof v === 'string' && v.trim() !== '' && !isNaN(Number(v))
+const typeMatches = (v: unknown, t: string) => (t === 'number' ? typeof v === 'number' || NUMERIC_STRING(v) : kindOf(v) === t)
 
 const propType = (p: SchemaProp | undefined): string => {
   const t = p?.type
@@ -68,28 +79,60 @@ function exampleValue(p: unknown, depth = 0): unknown {
     const props = (sp.properties ?? {}) as Record<string, unknown>
     return Object.fromEntries(Object.entries(props).map(([k, v]) => [k, exampleValue(v, depth + 1)]))
   }
-  if (t === 'number') return 0
+  if (t === 'number' || t === 'integer') return 0
   if (t === 'boolean') return false
   if (Array.isArray(sp.enum) && sp.enum.length) return sp.enum[0]
   return '<نص>'
 }
 
+function valueIssues(path: string, v: unknown, p: SchemaProp): Issue[] {
+  const at = (text: string): Issue[] => [{ path, line: `- ${path}: ${text}` }]
+  const types: string[] = p.type === undefined ? [] : Array.isArray(p.type) ? p.type : [p.type]
+  if (types.length && !types.some((t) => typeMatches(v, t)))
+    return at(`يجب أن يكون ${types.join('|')} لا ${kindOf(v)}، مثال: ${JSON.stringify(exampleValue(p))}`)
+  if (p.enum && !p.enum.includes(v))
+    return at(`القيمة ${JSON.stringify(v)} غير مسموحة، المسموح: ${p.enum.map((e) => JSON.stringify(e)).join(' | ')}`)
+  const items = p.items
+  if (Array.isArray(v) && items) return v.flatMap((el, k) => valueIssues(`${path}[${k}]`, el, items))
+  if (isObject(v)) return objectIssues(path, v, p)
+  return []
+}
+
+function objectIssues(prefix: string, src: Record<string, unknown>, s: SchemaProp): Issue[] {
+  const props: Record<string, SchemaProp> = s.properties ?? {}
+  const known = Object.keys(props)
+  const at = (k: string) => (prefix ? `${prefix}.${k}` : k)
+  const issues: Issue[] = []
+  for (const k of s.required ?? []) {
+    if (src[k] !== undefined && src[k] !== null) continue
+    const p: SchemaProp | undefined = props[k]
+    const desc = p?.description ? ` — ${p.description.split('\n')[0]}` : ''
+    issues.push({ path: at(k), line: `- ${at(k)}: ${propType(p)}${desc}` })
+  }
+  for (const k of known) {
+    const v = src[k]
+    if (v !== undefined && v !== null) issues.push(...valueIssues(at(k), v, props[k]))
+  }
+  if (s.additionalProperties === false)
+    for (const k of Object.keys(src))
+      if (!known.includes(k)) issues.push({ path: at(k), line: `- ${at(k)}: حقل غير معروف، المسموح: ${known.join(', ')}` })
+  return issues
+}
+
 export function toolValidationError(tool: Pick<Tool, 'name' | 'schema'>, input: unknown): string | null {
-  const s = tool.schema as { required?: string[]; properties?: Record<string, unknown> }
-  const required = Array.isArray(s.required) ? s.required : []
-  const src = (input ?? {}) as Record<string, unknown>
-  const missing = required.filter((k) => src[k] === undefined || src[k] === null)
-  if (!missing.length) return null
-  const props = (s.properties ?? {}) as Record<string, SchemaProp>
-  const detail = missing.map((k) => {
-    const desc = props[k]?.description ? ` — ${String(props[k]?.description).split('\n')[0]}` : ''
-    return `- ${k}: ${propType(props[k])}${desc}`
-  })
-  const example = Object.fromEntries(missing.map((k) => [k, exampleValue(props[k])]))
+  const s = tool.schema as SchemaProp
+  const props: Record<string, SchemaProp> = s.properties ?? {}
+  const src = input ?? {}
+  const issues = isObject(src) ? objectIssues('', src, s) : [{ path: '', line: `- المعطيات: يجب أن تكون كائن JSON لا ${kindOf(src)}` }]
+  if (!issues.length) return null
+  const known = Object.keys(props)
+  const roots = isObject(src) ? issues.map((i) => rootOf(i.path)) : (s.required ?? [])
+  const keys = [...new Set([...roots, ...(s.required ?? [])])].filter((k) => known.includes(k))
+  const example = Object.fromEntries(keys.map((k) => [k, exampleValue(props[k])]))
   return [
-    `نداء ناقص: الأداة «${tool.name}» تتطلّب هذه المعطيات:`,
-    ...detail,
-    `أعد النداء فوراً بهذا الشكل: {"name":"${tool.name}","arguments":${JSON.stringify(example)}}`,
-    'لا تُعد إرسال النداء نفسه بلا هذه المفاتيح.'
+    `نداء ناقص أو غير صالح: الأداة «${tool.name}» تتطلّب معطيات صحيحة:`,
+    ...issues.map((i) => i.line),
+    `الشكل الصحيح: {"name":"${tool.name}","arguments":${JSON.stringify(example)}}`,
+    'النداء نفسه بلا تصحيح هذه المشكلات لن يُنفَّذ.'
   ].join('\n')
 }

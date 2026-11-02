@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 // رسالة commit الوحيد المُختبَر هنا هو المسار المشارك: checkpoint ينادي
 // safeCommitMessage(message) بالـ max=120 الافتراضي، فنفس العقد يُطبَّق على حقل
 // الرسالة الذي يصل إلى git.
-import { safeCommitMessage } from '../src/main/util.ts'
+import { safeCommitMessage } from '../src/main/util/index.ts'
 
 /* ───────────── العربية والمسافات تمرّ سالمة ───────────── */
 

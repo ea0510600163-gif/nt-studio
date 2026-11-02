@@ -1,9 +1,11 @@
 import { AlertTriangle, Check, ChevronDown, Circle, ListChecks, LoaderCircle } from 'lucide-react'
 import { useState } from 'react'
 import { useStore } from '@/lib/store'
+import { useLang } from '@/lib/i18n'
 import { planProgress } from '@/lib/plan'
 
 export default function PlanCard() {
+  const { lang } = useLang()
   const plan = useStore((s) => s.plan)
   const running = useStore((s) => s.running)
   const [open, setOpen] = useState(false)
@@ -18,14 +20,14 @@ export default function PlanCard() {
       <button
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        title={open ? 'إخفاء خطة التنفيذ' : 'عرض خطة التنفيذ وحالة كل بند'}
+        title={open ? (lang === 'ar' ? 'إخفاء خطة التنفيذ' : 'Hide execution plan') : lang === 'ar' ? 'عرض خطة التنفيذ وحالة كل بند' : 'Show execution plan and item status'}
         className="plan-bar"
       >
         <ListChecks size={12} className="shrink-0 text-brass-hi" />
-        <span className="shrink-0 t-2xs font-medium">الخطة</span>
+        <span className="shrink-0 t-2xs font-medium">{lang === 'ar' ? 'الخطة' : 'Plan'}</span>
         <span className="num shrink-0 t-2xs text-faint">{p.done}/{p.total}</span>
-        {p.blocked > 0 && <span className="num shrink-0 t-2xs text-coral">{p.blocked} متعذّرة</span>}
-        <span className="plan-track" role="progressbar" aria-valuenow={p.pct} aria-valuemin={0} aria-valuemax={100} aria-label="نسبة إنجاز الخطة">
+        {p.blocked > 0 && <span className="num shrink-0 t-2xs text-coral">{p.blocked} {lang === 'ar' ? 'متعذّرة' : 'blocked'}</span>}
+        <span className="plan-track" role="progressbar" aria-valuenow={p.pct} aria-valuemin={0} aria-valuemax={100} aria-label={lang === 'ar' ? 'نسبة إنجاز الخطة' : 'Plan progress'}>
           <span className="plan-fill" data-done={allDone} style={{ width: `${p.pct}%` }} />
         </span>
         <ChevronDown size={12} className={`shrink-0 text-faint transition ${open ? 'rotate-180' : ''}`} />
@@ -52,7 +54,7 @@ export default function PlanCard() {
                     <Circle size={11} strokeWidth={1.5} className="mt-1 shrink-0 text-faint" />
                   )}
                   <span className="min-w-0 flex-1">{item.text}</span>
-                  {item.status === 'doing' && running && <span className="shrink-0 t-2xs text-brass-hi">جارٍ</span>}
+                  {item.status === 'doing' && running && <span className="shrink-0 t-2xs text-brass-hi">{lang === 'ar' ? 'جارٍ' : 'Active'}</span>}
                 </li>
               )
             })}

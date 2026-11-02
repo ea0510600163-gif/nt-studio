@@ -1,22 +1,27 @@
 import { dialog, ipcMain, shell } from 'electron'
 import { existsSync, readFileSync, readdirSync, statSync } from 'fs'
 import { basename, extname, isAbsolute, join, relative, resolve } from 'path'
-import type { Bounds, ComputerControlAction, DeviceKind, FileNode, ImageAttachment, LoadedSession, ModelRef, PickedFile, PickedFolder, ProviderInput, SessionMode } from '@shared/types'
+import type { Bounds, ComputerControlAction, DeviceKind, FileNode, ImageAttachment, LoadedSession, ModelRef, PickedFile, PickedFolder, ProviderInput, SessionMode, SkillInfo } from '@shared/types'
 import { validateImages } from '@shared/images'
+import { isLocalUrl } from '@shared/trusted'
 import { answerAsk, runAgent } from './agent/loop'
+import { DEFAULT_SETTINGS } from './config'
+import { toChatItems } from './agent/chatItems'
 import { lastUserRequest } from './agent/context'
-import { AGENT_CORE, CORE } from './agent/prompt'
-import { Session, allLive, createSession, deleteAllSessions, deleteSessionsForProject, getSession, latestSessionForProject, listSessions, openOrCreate, pruneEmptySessions, toChatItems } from './agent/session'
-import { deleteSkill, listSkills, saveSkill } from './agent/skills'
+import { AGENT_CORE } from './agent/agentPrompt'
+import { CORE } from './agent/prompt'
+import { Session, allLive, createSession, deleteAllSessions, deleteSessionsForProject, getSession, latestSessionForProject, listSessions, openOrCreate, pruneEmptySessions } from './agent/session'
+import { deleteSkill, importSkillFile, listSkills, saveSkill } from './agent/skills'
 import { callLlm, fetchModelList } from './providers/llm'
-import { preview } from './preview'
+import { preview } from './preview/index'
 import { desktopController } from './desktop/controller'
+import { floatingHud } from './desktop/floatingHud'
 import { db } from './store/db'
 import { getKey, getProvider, getSettings, listProviders, removeProvider, resolveModel, saveProvider, setSettings } from './store/providers'
 import { processes } from './tools/processes'
 import { answerApproval } from './tools/permission'
 import { skillsDir } from './tools/skills'
-import { errMsg } from './util'
+import { errMsg, underDir } from './util/index'
 import { log } from './logger'
 import { SKIP_DIRS, deleteProject, getProject, importProject, listProjects, undoLast } from './workspace/projects'
 import { getWindow, send } from './bus'
@@ -33,10 +38,10 @@ function loaded(s: Session): LoadedSession {
   return { session: s.info(), project: s.project, items: toChatItems(s.messages), plan: s.plan, needsResume: s.resumable && !s.running }
 }
 
-function need(id: string): Session {
+function sessionFor(id: string): Session {
   const s = getSession(id)
-  if (!s) throw new Error('الجلسة غير موجودة')
-  return s
+  if (s) return s
+  throw new Error('الجلسة غير موجودة')
 }
 
 function tree(dir: string, root: string, depth: number, counter: { n: number }): FileNode[] {
@@ -56,11 +61,22 @@ function tree(dir: string, root: string, depth: number, counter: { n: number }):
 
 export function registerIpc() {
   const own = () => getWindow()
-  const h = (channel: string, fn: (...a: any[]) => unknown) => {
+  const fromStudio = (e: Electron.IpcMainInvokeEvent): boolean => {
+    const w = own()
+    return !!w && !w.isDestroyed() && e.sender === w.webContents
+  }
+  const fromPane = (e: Electron.IpcMainInvokeEvent): boolean => {
+    if (!preview.hosts(e.sender)) return false
+    try {
+      return isLocalUrl(e.senderFrame?.url ?? '')
+    } catch {
+      return false
+    }
+  }
+  const h = (channel: string, fn: (...a: any[]) => unknown, studioOnly = true) => {
     if (ipcMain.listenerCount(channel)) throw new Error(`القناة مسجَّلة مسبقاً: ${channel}`)
     ipcMain.handle(channel, (e, ...args) => {
-      const w = own()
-      if (!w || w.isDestroyed() || e.sender !== w.webContents) throw new Error('مصدر غير موثوق')
+      if (!fromStudio(e) && (studioOnly || !fromPane(e))) throw new Error('مصدر غير موثوق')
       return fn(e, ...args)
     })
   }
@@ -97,11 +113,15 @@ export function registerIpc() {
   })
 
   h('settings:get', () => getSettings())
-  h('settings:set', (_e, patch) => setSettings(patch))
-  h('settings:defaults', () => ({ studioPrompt: CORE, agentPrompt: AGENT_CORE }))
+  h('settings:set', (_e, patch) => {
+    const next = setSettings(patch)
+    if (patch && 'language' in patch) floatingHud.setLanguage(next.language)
+    return next
+  })
+  h('settings:defaults', () => ({ studioPrompt: CORE, agentPrompt: AGENT_CORE, workspaceRoot: DEFAULT_SETTINGS().workspaceRoot }))
 
   h('skills:list', () => listSkills(skillsDir()))
-  h('skills:save', (_e, input: { id: string; label: string; description: string; content: string }) => {
+  h('skills:save', (_e, input: { id: string; label: string; labelAr?: string; description: string; descriptionAr?: string; content: string }) => {
     const saved = saveSkill(skillsDir(), input)
     send('skills:changed', null)
     return saved
@@ -109,6 +129,29 @@ export function registerIpc() {
   h('skills:remove', (_e, id: string) => {
     deleteSkill(skillsDir(), id)
     send('skills:changed', null)
+  })
+  h('skills:import', async (): Promise<{ imported: SkillInfo[]; failed: string[] }> => {
+    const w = own()
+    if (!w) return { imported: [], failed: [] }
+    const res = await dialog.showOpenDialog(w, {
+      title: 'اختر ملفات مهارات (Markdown)',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Skill markdown', extensions: ['md', 'markdown', 'txt'] }]
+    })
+    if (res.canceled || !res.filePaths.length) return { imported: [], failed: [] }
+    const dir = skillsDir()
+    const imported: SkillInfo[] = []
+    const failed: string[] = []
+    for (const p of res.filePaths.slice(0, 20)) {
+      try {
+        imported.push(importSkillFile(dir, p))
+      } catch (e) {
+        failed.push(basename(p))
+        log.warn(`تعذّر استيراد ملف المهارة ${p}`, errMsg(e))
+      }
+    }
+    if (imported.length) send('skills:changed', null)
+    return { imported, failed }
   })
 
   h('projects:list', () => listProjects().map((p) => ({ ...p, sessionId: latestSessionForProject(p.id)?.id ?? null })))
@@ -139,7 +182,7 @@ export function registerIpc() {
   })
   h('projects:undo', async (_e, projectId: string) => {
     const p = getProject(projectId)
-    return p ? undoLast(p.dir) : 'مشروع غير موجود'
+    return p ? (await undoLast(p.dir)).text : 'مشروع غير موجود'
   })
   h('projects:reveal', (_e, projectId: string) => {
     const p = getProject(projectId)
@@ -178,12 +221,12 @@ export function registerIpc() {
     pruneEmptySessions()
     return loaded(openOrCreate(mode ?? 'studio'))
   })
-  h('sessions:load', (_e, id: string) => loaded(need(id)))
+  h('sessions:load', (_e, id: string) => loaded(sessionFor(id)))
   h('sessions:list', () => listSessions())
   h('sessions:deleteAll', () => deleteAllSessions())
 
-  h('agent:send', (_e, id: string, text: string, model?: ModelRef, images?: ImageAttachment[]) => {
-    const s = need(id)
+  h('agent:send', (e, id: string, text: string, model?: ModelRef, images?: ImageAttachment[]) => {
+    const s = sessionFor(id)
     const safe = validateImages(images ?? [])
     if (safe.error) throw new Error(safe.error)
     if (s.running) s.pending.push({ text, images: safe.ok })
@@ -197,8 +240,8 @@ export function registerIpc() {
         send('agent:event', { t: 'run_end', sessionId: s.id, reason: 'error' })
       })
   })
-  h('agent:regenerate', (_e, id: string, model?: ModelRef) => {
-    const s = need(id)
+  h('agent:regenerate', (e, id: string, model?: ModelRef) => {
+    const s = sessionFor(id)
     const warn = (text: string) => send('agent:event', { t: 'notice', sessionId: s.id, level: 'warn', text })
     if (s.running) {
       warn('الوكيل يعمل الآن — أوقفه قبل إعادة التوليد.')
@@ -226,8 +269,8 @@ export function registerIpc() {
       send('agent:event', { t: 'run_end', sessionId: s.id, reason: 'error' })
     })
   })
-  h('agent:resume', (_e, id: string, model?: ModelRef) => {
-    const s = need(id)
+  h('agent:resume', (e, id: string, model?: ModelRef) => {
+    const s = sessionFor(id)
     void runAgent(s, { model }).catch((e) => {
       log.error('فشل استئناف الوكيل', errMsg(e))
       s.running = false
@@ -237,8 +280,8 @@ export function registerIpc() {
       send('agent:event', { t: 'run_end', sessionId: s.id, reason: 'error' })
     })
   })
-  h('agent:stop', (_e, id: string) => {
-    const s = need(id)
+  h('agent:stop', (e, id: string) => {
+    const s = sessionFor(id)
     log.info('agent:stop', id)
     s.pending.length = 0
     processes.killByOwner(s.id)
@@ -248,7 +291,7 @@ export function registerIpc() {
   h('agent:answer', (_e, askId: string, value: string) => {
     for (const s of allLive()) answerAsk(s, askId, value)
   })
-  h('permission:answer', (_e, requestId: string, ok: boolean) => answerApproval(requestId, ok))
+  h('permission:answer', (_e, requestId: string, ok: boolean) => answerApproval(requestId, ok), true)
   h('agent:emergencyStop', () => {
     const live = allLive()
     for (const s of live) { s.pending.length = 0; s.abortAll() }
@@ -263,7 +306,7 @@ export function registerIpc() {
   h('preview:reload', () => preview.reload())
   h('preview:external', () => preview.external())
   h('preview:close', () => preview.close())
-  h('preview:state', () => preview.state)
+  h('preview:state', () => preview.state, false)
 
   desktopController.setStopHandler((sessionId?: string) => {
     const target = sessionId ? getSession(sessionId) : allLive().find((s) => s.running)
@@ -275,12 +318,8 @@ export function registerIpc() {
     }
   })
 
-  h('computer:state', () => desktopController.state)
+  h('computer:state', () => desktopController.snapshot())
   h('computer:control', (_e, action: ComputerControlAction, sessionId?: string) => desktopController.control(action, sessionId))
-  h('computer:screenshot', async () => {
-    const s = await desktopController.screenshot(false)
-    return { dataUrl: `data:${s.mediaType};base64,${s.data}`, width: s.width, height: s.height }
-  })
 
   h('window:minimize', () => own()?.minimize())
   h('window:toggleMaximize', () => {
@@ -292,15 +331,16 @@ export function registerIpc() {
   h('window:close', () => own()?.close())
   h('window:isMaximized', () => !!own()?.isMaximized())
 
-  h('fs:tree', (_e, id: string): FileNode[] => {
-    const s = need(id)
+  h('fs:tree', (e, id: string): FileNode[] => {
+    const s = sessionFor(id)
     const dir = s.project?.dir ?? getSettings().workspaceRoot
     return dir && existsSync(dir) ? tree(dir, dir, 4, { n: 0 }) : []
   })
-  h('fs:read', (_e, id: string, path: string) => {
-    const s = need(id)
+  h('fs:read', (e, id: string, path: string) => {
+    const s = sessionFor(id)
     const base = s.project?.dir ?? getSettings().workspaceRoot
     const full = isAbsolute(path) ? resolve(path) : join(base, path)
+    if (!underDir(base, full)) throw new Error('المسار خارج مساحة المشروع')
     if (!existsSync(full)) throw new Error('الملف غير موجود')
     const st = statSync(full)
     if (st.size > 1_500_000) return `(ملف كبير: ${(st.size / 1024).toFixed(0)}KB)`

@@ -10,5 +10,6 @@ outputs
 .env.*
 !.env.example
 .agent
+.perch
 .zwork
 .workbuddy-ai

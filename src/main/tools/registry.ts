@@ -1,6 +1,4 @@
 import type { ToolSchema } from '../providers/types'
-import type { SessionMode } from '@shared/types'
-import { selectModeTools } from './agentTools'
 import { browserTools } from './browser'
 import { computerTools } from './computer'
 import { fileTools } from './files'
@@ -34,13 +32,13 @@ export const ALL_TOOLS: Tool[] = [
   ...subagentTools
 ]
 
-const BY_NAME = new Map(ALL_TOOLS.map((t) => [t.name, t]))
+const BY_NAME = new Map<string, Tool>()
+for (const t of ALL_TOOLS) {
+  if (BY_NAME.has(t.name)) throw new Error(`Duplicate tool name: ${t.name}`)
+  BY_NAME.set(t.name, t)
+}
 
 export const getTool = (name: string) => BY_NAME.get(name)
-
-export function toolsForMode(mode: SessionMode): Tool[] {
-  return selectModeTools(mode, ALL_TOOLS)
-}
 
 export const toSchemas = (tools: Tool[]): ToolSchema[] =>
   tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema }))

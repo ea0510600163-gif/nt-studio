@@ -3,7 +3,8 @@ import { Fragment, memo, useCallback, useMemo, useState, type ReactNode } from '
 import type { ChatItem } from '@shared/types'
 import { type AssistantItem, type FlowEntry, type Row, type ToolItem } from '@/lib/groups'
 import { useStore } from '@/lib/store'
-import { CATS, parseSearchSources, toolMeta } from '@/lib/toolMeta'
+import { useLang, L } from '@/lib/i18n'
+import { CATS, parseSearchSources, toolMeta, type Lang } from '@/lib/toolMeta'
 import DiffView from './DiffView'
 import ThinkPill from './ThinkPill'
 
@@ -15,9 +16,10 @@ const fmtMs = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)
 
 function SubAgentCard({ item }: { item: ToolItem }) {
   const [open, setOpen] = useState(false)
+  const { lang } = useLang()
   const raw = (item.input ?? {}) as Record<string, unknown>
   const isExec = raw.agent === 'execute'
-  const title = String(raw.title || (isExec ? 'مهمة تنفيذ' : 'مهمة استكشاف')).trim()
+  const title = String(raw.title || (lang === 'en' ? (isExec ? 'Execute task' : 'Explore task') : (isExec ? 'مهمة تنفيذ' : 'مهمة استكشاف'))).trim()
   const promptText = String(raw.prompt || '').trim()
   const running = item.status === 'running'
   const isErr = item.status === 'error'
@@ -50,18 +52,18 @@ function SubAgentCard({ item }: { item: ToolItem }) {
           )}
         </span>
         <span className="subagent-badge">
-          {isExec ? 'وكيل التنفيذ' : 'وكيل الاستكشاف'}
+          {isExec ? L(lang, 'وكيل التنفيذ', 'Execute agent') : L(lang, 'وكيل الاستكشاف', 'Explore agent')}
         </span>
         <span className="min-w-0 flex-1 truncate t-xs font-semibold text-ink">
           {title}
         </span>
         {opCount > 0 && (
           <span className="num shrink-0 rounded-full bg-bg/70 px-2 py-0.5 t-2xs text-mute">
-            {opCount} خطوة
+            {opCount} {L(lang, 'خطوة', 'steps')}
           </span>
         )}
         {running ? (
-          <span className="subagent-live-pill">نشط الآن</span>
+          <span className="subagent-live-pill">{L(lang, 'نشط الآن', 'Active now')}</span>
         ) : isErr ? (
           <X size={12} strokeWidth={3} className="shrink-0 text-mute" />
         ) : (
@@ -83,7 +85,7 @@ function SubAgentCard({ item }: { item: ToolItem }) {
         <div className="subagent-body">
           {promptText && (
             <div className="subagent-mission">
-              <span className="t-2xs font-semibold text-faint">المهمة الموكلة:</span>
+              <span className="t-2xs font-semibold text-faint">{L(lang, 'المهمة الموكلة:', 'Assigned task:')}</span>
               <p className="mt-0.5 whitespace-pre-wrap t-xs text-mute">{promptText}</p>
             </div>
           )}
@@ -98,9 +100,10 @@ function SubAgentCard({ item }: { item: ToolItem }) {
   )
 }
 
-export function ToolDetails({ item }: { item: ToolItem }) {
+function ToolDetails({ item }: { item: ToolItem }) {
   const [showInput, setShowInput] = useState(false)
   const [copied, setCopied] = useState(false)
+  const { lang } = useLang()
   const openFileInStage = useStore((s) => s.openFileInStage)
   const setTab = useStore((s) => s.setTab)
 
@@ -132,7 +135,7 @@ export function ToolDetails({ item }: { item: ToolItem }) {
             onClick={() => openFileInStage(filePath)}
             className="inline-flex items-center gap-1 rounded-md border border-hair bg-surface px-2 py-0.5 text-[11px] text-mute transition hover:border-brass/50 hover:text-ink"
           >
-            <Code2 size={11} /> فتح في الكود
+            <Code2 size={11} /> {L(lang, 'فتح في الكود', 'Open in code')}
           </button>
         )}
         {SHELL_NAV_TOOLS.has(item.name) && (
@@ -141,7 +144,7 @@ export function ToolDetails({ item }: { item: ToolItem }) {
             onClick={() => setTab('terminal')}
             className="inline-flex items-center gap-1 rounded-md border border-hair bg-surface px-2 py-0.5 text-[11px] text-mute transition hover:border-brass/50 hover:text-ink"
           >
-            <TerminalSquare size={11} /> عرض في الطرفية
+            <TerminalSquare size={11} /> {L(lang, 'عرض في الطرفية', 'Show in terminal')}
           </button>
         )}
         {item.output && (
@@ -151,7 +154,7 @@ export function ToolDetails({ item }: { item: ToolItem }) {
             className="inline-flex items-center gap-1 rounded-md border border-hair bg-surface px-2 py-0.5 text-[11px] text-mute transition hover:text-ink"
           >
             {copied ? <Check size={11} className="text-jade" /> : <Copy size={11} />}
-            {copied ? 'نُسخ' : 'نسخ المخرجات'}
+            {copied ? L(lang, 'نُسخ', 'Copied') : L(lang, 'نسخ المخرجات', 'Copy output')}
           </button>
         )}
         <button
@@ -159,7 +162,7 @@ export function ToolDetails({ item }: { item: ToolItem }) {
           onClick={() => setShowInput((v) => !v)}
           className="rounded-md px-1.5 py-0.5 text-[11px] text-faint transition hover:bg-raised hover:text-mute"
         >
-          {showInput ? 'إخفاء المعطيات' : 'المعطيات'}
+          {showInput ? L(lang, 'إخفاء المعطيات', 'Hide inputs') : L(lang, 'المعطيات', 'Inputs')}
         </button>
       </div>
 
@@ -192,30 +195,33 @@ export function ToolDetails({ item }: { item: ToolItem }) {
       )}
 
       {item.image && (
-        <img src={item.image} alt="لقطة شاشة من المعاينة" className="max-h-64 w-full r-3 border border-hair/50 object-contain bg-surface" />
+        <img src={item.image} alt={L(lang, 'لقطة شاشة من المعاينة', 'Preview screenshot')} className="max-h-64 w-full r-3 border border-hair/50 object-contain bg-surface" />
       )}
     </div>
   )
 }
 
-const shellWord = (item: ToolItem): string | null => {
+const shellWord = (item: ToolItem, lang: Lang): string | null => {
   if (item.status === 'running') return null
   const out = item.output ?? ''
   const m = out.match(/exit code:\s*(-?\d+)/) ?? out.match(/انته[تى] برمز\s*(-?\d+)/)
   const code = m ? Number(m[1]) : null
-  return (code === null ? item.status === 'ok' : code === 0) ? 'نجح' : 'فشل'
+  const ok = code === null ? item.status === 'ok' : code === 0
+  return ok ? (lang === 'en' ? 'Passed' : 'نجح') : (lang === 'en' ? 'Failed' : 'فشل')
 }
 
 const FlowRow = memo(function FlowRow({ row, open, onToggle }: { row: Row; open: boolean; onToggle: (key: string) => void }) {
+  const { lang } = useLang()
   if (row.type === 'think') {
-    return <ThinkPill item={row.item} variant="row" open={open} onToggle={() => onToggle(row.key)} />
+    return <ThinkPill item={row.item} open={open} onToggle={() => onToggle(row.key)} />
   }
   if (row.type !== 'tool') return null
   if (row.item.name === 'spawn_agent') return <SubAgentCard item={row.item} />
-  const m = toolMeta(row.item.name, row.item.input)
+  const m = toolMeta(row.item.name, row.item.input, lang)
   const Icon = m.icon
   const diff = row.item.diff
-  const failWord = shellWord(row.item)
+  const failWord = shellWord(row.item, lang)
+  const okWord = lang === 'en' ? 'Passed' : 'نجح'
   const running = row.item.status === 'running'
   const isErr = row.item.status === 'error'
   const rowBodyId = `${row.key}-body`
@@ -248,7 +254,7 @@ const FlowRow = memo(function FlowRow({ row, open, onToggle }: { row: Row; open:
             {diff.removed > 0 && <span className="text-coral/90">−{diff.removed}</span>}
           </span>
         )}
-        {failWord && failWord !== 'نجح' && (
+        {failWord && failWord !== okWord && (
           <span className="shrink-0 t-2xs font-medium text-coral/90">{failWord}</span>
         )}
         <span className="flex-1" />
@@ -265,7 +271,7 @@ const FlowRow = memo(function FlowRow({ row, open, onToggle }: { row: Row; open:
         )}
       </button>
       {open && (
-        <div id={rowBodyId} role="region" aria-label="تفاصيل الأداة" className="ev-details">
+        <div id={rowBodyId} role="region" aria-label={L(lang, 'تفاصيل الأداة', 'Tool details')} className="ev-details">
           <ToolDetails item={row.item} />
         </div>
       )}
@@ -320,6 +326,7 @@ const bodyKey = (e: Body): string => (e.type === 'item' ? e.item.id : e.row.key)
 export default function ExecutionFlow({ entries, live, renderItem }: { entries: FlowEntry[]; live: boolean; renderItem: (item: ChatItem) => ReactNode }) {
   const [openRows, setOpenRows] = useState<Readonly<Record<string, boolean>>>({})
   const [showAll, setShowAll] = useState(false)
+  const { lang } = useLang()
   const toggle = useCallback((key: string) => setOpenRows((p) => ({ ...p, [key]: !p[key] })), [])
   const start = showAll ? 0 : windowStart(entries)
   const hiddenRows = entries.slice(0, start).filter((e) => e.type === 'row').length
@@ -344,7 +351,7 @@ export default function ExecutionFlow({ entries, live, renderItem }: { entries: 
           onClick={() => setShowAll(true)}
           className="t-2xs self-start rounded px-1.5 py-0.5 text-faint transition hover:bg-raised hover:text-mute"
         >
-          عرض العمليات الأقدم (<span className="num">{hiddenRows}</span>)
+          {L(lang, 'عرض العمليات الأقدم', 'Show older operations')} (<span className="num">{hiddenRows}</span>)
         </button>
       )}
       {branches.map((b, bi) => {

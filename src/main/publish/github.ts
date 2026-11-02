@@ -1,12 +1,14 @@
 import { safeStorage } from 'electron'
 import { db } from '../store/db'
+import { registerSecret } from '../logger'
+import { sleep } from '../util/index'
 import { pagesUrl, validateRepoName, type SiteFile } from './pages'
 
-export const GITHUB_CLIENT_ID = 'Ov23li0pRMHMX1nfZMbG'
+const GITHUB_CLIENT_ID = 'Ov23li0pRMHMX1nfZMbG'
 const API = 'https://api.github.com'
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 
-export interface DeviceCode {
+interface DeviceCode {
   device_code: string
   user_code: string
   verification_uri: string
@@ -35,10 +37,11 @@ export async function pollToken(dev: DeviceCode, signal: AbortSignal): Promise<s
   const deadline = Date.now() + dev.expires_in * 1000
   let intervalMs = dev.interval * 1000
   while (Date.now() < deadline) {
-    await new Promise<void>((resolve, reject) => {
-      const t = setTimeout(resolve, intervalMs)
-      signal.addEventListener('abort', () => (clearTimeout(t), reject(new Error('أُلغي تسجيل الدخول'))), { once: true })
-    })
+    try {
+      await sleep(intervalMs, signal)
+    } catch {
+      throw new Error('أُلغي تسجيل الدخول')
+    }
     const r = await postForm('https://github.com/login/oauth/access_token', {
       device_code: dev.device_code,
       grant_type: DEVICE_GRANT
@@ -53,11 +56,19 @@ export async function pollToken(dev: DeviceCode, signal: AbortSignal): Promise<s
 export function savedToken(): string | null {
   const rec = db().get<{ enc: string }>('secrets', 'github')
   if (!rec || !safeStorage.isEncryptionAvailable()) return null
-  return safeStorage.decryptString(Buffer.from(rec.enc, 'base64'))
+  try {
+    const token = safeStorage.decryptString(Buffer.from(rec.enc, 'base64'))
+    registerSecret(token)
+    return token
+  } catch {
+    try { db().del('secrets', 'github') } catch {}
+    return null
+  }
 }
 
 export function saveToken(token: string) {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('التشفير غير متاح على هذا الجهاز')
+  registerSecret(token)
   db().put('secrets', 'github', { enc: safeStorage.encryptString(token).toString('base64') })
 }
 
