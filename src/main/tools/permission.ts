@@ -40,13 +40,17 @@ interface CommandRule {
 
 const COMMAND_RULES: CommandRule[] = [
   { re: /\breg(?:istry)?\s+(?:delete|remove)\b|\bremove-itemproperty\b|\bclear-itemproperty\b/i, reason: 'حذف قيم أو مفاتيح من تسجيل النظام' },
+  { re: /\breg(?:istry)?\s+(?:add|import|restore|save)\b|\bset-itemproperty\b.*\bhklm\b|\bnew-itemproperty\b.*\bhklm\b/i, reason: 'تعديل تسجيل النظام على مستوى الجهاز' },
   { re: /\bformat-volume\b|\bformat(?:\.com)?\s+[a-z]:/i, reason: 'تهيئة قرص أو وحدة تخزين' },
   { re: /\bdiskpart\b/i, reason: 'تعديل تقسيم الأقراص' },
   { re: /\bbcdedit\b/i, reason: 'تعديل إعدادات الإقلاع' },
   { re: /\bshutdown\b|\brestart-computer\b|\bstop-computer\b/i, reason: 'إيقاف الجهاز أو إعادة تشغيله' },
-  { re: /\bstop-service\b|\bdisable-windowsoptionalfeature\b/i, reason: 'إيقاف خدمة أو ميزة من مزايا ويندوز' },
+  { re: /\b(?:stop|set)-service\b|\b(?:enable|disable)-windowsoptionalfeature\b|\bset-executionpolicy\b|\b(?:sc(?:\.exe)?\s+config)\b/i, reason: 'تعديل خدمة أو سياسة أو ميزة من مزايا ويندوز' },
+  { re: /\b(?:net\s+(?:user|localgroup)\b.*\/(?:add|delete)|new-localuser\b|remove-localuser\b|add-localgroupmember\b|remove-localgroupmember\b)/i, reason: 'تعديل حسابات المستخدمين أو مجموعاتهم' },
+  { re: /\b(?:start-process\b[^\r\n]*\b-verb\s+runas\b|runas(?:\.exe)?\b)/i, reason: 'طلب تشغيل بصلاحيات مرتفعة' },
   { re: /\bremove-item\b|\brm\b|\bdel\b|\berase\b|\brmdir\b|\brd\b|\bri\b|\bclear-content\b|\bclear-item\b|::delete\s*\(/i, reason: 'حذف ملفات أو مجلدات أو إفراغ محتواها' },
-  { re: /\bgit\s+(?:reset\s+--hard|checkout\s+--\s|clean\b.*\s-\w*f|push\b.*\s--force)/i, reason: 'إلغاء تغييرات Git أو حذف ملفات غير متتبعة أو كتابة فوق الفرع البعيد' }
+  { re: /\bgit\s+(?:reset\s+--hard|checkout\s+--\s|clean\b.*\s-\w*f|push\b.*\s--force)/i, reason: 'إلغاء تغييرات Git أو حذف ملفات غير متتبعة أو كتابة فوق الفرع البعيد' },
+  { re: /\bgit\s+push\b|\bnpm\s+publish\b|\bcurl(?:\.exe)?\b[^\r\n]*(?:\s-(?:T|F|d|D)\b|\s--(?:upload-file|form|data(?:-binary)?))|\binvoke-(?:webrequest|restmethod)\b[^\r\n]*(?:-method\s+(?:post|put|patch)|-infile\b|-body\b)|\b(?:scp|sftp|azcopy)\b/i, reason: 'رفع بيانات أو نشرها إلى خدمة خارجية' }
 ]
 
 const KILL_RE = /\bstop-process\b|\btaskkill\b|\bkill\b/i
@@ -93,6 +97,8 @@ function assess(toolName: string, args: unknown, cwd?: string): RiskVerdict {
     return { risky: true, reason: `إزالة قسرية لمجلد worktree مع تجاهل تغييراته غير المحفوظة: ${resolved(a, 'path', cwd)}`, destructive: true, critical: true }
   if (toolName === 'skill_delete')
     return { risky: true, reason: `حذف مهارة نهائياً من مكتبة التطبيق: ${String(a.id ?? '')}`, destructive: true, critical: true }
+  if (toolName === 'memory' && String(a.action ?? '') === 'forget')
+    return { risky: true, reason: `حذف ملاحظات من الذاكرة الدائمة: ${String(a.query ?? '')}`, destructive: true, critical: true }
   if (toolName === 'system_info' && String(a.section ?? '') === 'env')
     return { risky: true, reason: 'قراءة متغيرات البيئة قد تكشف أسراراً أو مفاتيح', destructive: false, critical: true }
   const secret = sensitiveHit(a, toolName)
@@ -131,6 +137,7 @@ export function describeTarget(toolName: string, args: unknown, cwd?: string): s
   if (toolName === 'publish_site') return `المجلد «${String(a.dir ?? '')}» ← المستودع «${String(a.repo ?? '')}»`
   if (toolName === 'system_info') return String(a.section ?? '')
   if (toolName === 'skill_delete') return String(a.id ?? '')
+  if (toolName === 'memory' && String(a.action ?? '') === 'forget') return String(a.query ?? '')
   const paths = pathStrings(a, PATH_KEYS[toolName] ?? [])
   if (paths.length) return clip(paths.map((p) => (cwd ? resolvePath(cwd, p) : p)).join(' ، '), 500, 0.7)
   return ''

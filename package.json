@@ -20,6 +20,15 @@
   "optionalDependencies": {
     "better-sqlite3": "^13.0.3"
   },
+  "overrides": {
+    "undici": "7.30.1",
+    "node-gyp": {
+      "undici": "6.29.1"
+    },
+    "ajv": {
+      "fast-uri": "3.1.9"
+    }
+  },
   "devDependencies": {
     "@fontsource/ibm-plex-sans-arabic": "^5.2.0",
     "@fontsource/jetbrains-mono": "^5.2.0",

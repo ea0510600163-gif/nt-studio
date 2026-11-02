@@ -74,11 +74,26 @@ npm run dist               # مثبّت .exe في release/
 | السجلات | `%APPDATA%\NT Studio\logs` |
 | المشاريع | مجلد مساحة العمل المختار |
 
-## التوزيع
+## التوزيع ورفع تحديث
 
-- المثبّت يُنتج بـ `npm run dist` داخل `release/`.
-- يمكن إعداد GitHub Actions أو أي خدمة توزيع لرفع المثبّت وإصداره.
+طريقة الرفع العامة من فرع التحديث (مثال: `feat/port-agent-app`):
+
+```powershell
+npm run typecheck
+npm test
+npm run build
+npm run dist
+```
+
+1. تأكد أن الفحوص الثلاثة خضراء وأن مجلد `release/` فيه المثبت الجديد.
+2. احذف النسخة المثبتة القديمة أولاً من `C:\Program Files\NT Studio` عبر `Uninstall NT Studio.exe`، ثم احذف البقايا (`%LOCALAPPDATA%\NT Studio` و`%APPDATA%\NT Studio`) ولا تلمس مجلد المشروع.
+3. نفّذ `commit` لتغييرات الفرع و`push` إلى `origin` على نفس اسم الفرع.
+4. افتح Pull Request من فرع التحديث إلى `main` وراجع الفرق قبل الدمج.
+5. بعد الدمج ارفع وسم إصدار وأرفق مثبت `release/` في GitHub Release.
+6. ثبّت النسخة الجديدة من المثبت المرفوع وتحقق أنها تقلع وتفتح جلسة.
+
 - لا توجد بيانات جهاز أو مفاتيح داخل المستودع؛ كل مستخدم يضيف مزوّده ومفتاحه بعد التثبيت.
+- جهاز OAuth المستخدم لربط GitHub يطلب صلاحية `repo` عبر صفحة `https://github.com/login/device` وإدخال رمز الجهاز.
 
 ## للمطوّرين
 

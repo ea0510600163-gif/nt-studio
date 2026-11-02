@@ -95,7 +95,6 @@ export function exec(
 ): Promise<ExecResult> {
   return new Promise((res) => {
     const realCmd = resolveWinCmd(cmd)
-    // git is a real executable: going through a shell on Windows splits args with spaces (e.g. "NT Studio").
     const useShell = cmd === 'git' ? false : opts.shell
     execFile(
       realCmd,

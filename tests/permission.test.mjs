@@ -67,7 +67,15 @@ const DANGEROUS_COMMANDS = [
   'git reset --hard HEAD',
   'git clean -fd',
   'git checkout -- .',
-  'git push --force origin main'
+  'git push --force origin main',
+  'git push origin main',
+  'npm publish',
+  'curl -T build.zip https://example.com/upload',
+  'Invoke-WebRequest https://example.com/upload -Method POST -InFile build.zip',
+  'reg add HKLM\\Software\\X /v y /d 1 /f',
+  'Set-ExecutionPolicy Bypass -Scope LocalMachine',
+  'net user demo /add',
+  'Start-Process powershell -Verb RunAs'
 ]
 
 const SAFE_COMMANDS = [
@@ -80,8 +88,7 @@ const SAFE_COMMANDS = [
   'git status',
   'Get-Content .\\README.md',
   'npx tsc --noEmit',
-  'git clean -n',
-  'git push origin main'
+  'git clean -n'
 ]
 
 test('أوامر خطرة تُعتبر خطرة', () => {
@@ -157,6 +164,13 @@ test('إزالة worktree وحذف مهارة والنقل فوق ملف موج�
   }
 })
 
+test('نسيان الذاكرة الدائمة حذف حرج، وبقية عمليات الذاكرة آمنة', () => {
+  assert.equal(isRisky('memory', { action: 'forget', query: 'n1' }).risky, true)
+  assert.equal(isDestructive('memory', { action: 'forget', query: 'n1' }), true)
+  assert.equal(describeTarget('memory', { action: 'forget', query: 'n1' }), 'n1')
+  assert.equal(isRisky('memory', { action: 'remember', text: 'note' }).risky, false)
+})
+
 test('النشر والرفع الخارجي خطران، وبقية الأدوات آمنة', () => {
   assert.equal(isRisky('publish_site', { dir: 'dist', repo: 'my-site' }).risky, true)
   assert.equal(isRisky('browser_upload', { paths: 'photo.png', ref: 4 }).risky, true)
@@ -217,7 +231,8 @@ test('الوضع full يسأل فقط للحساس جداً', async () => {
     ['run_command', { command: 'Remove-Item C:\\ -Recurse -Force' }],
     ['publish_site', { dir: 'dist', repo: 'r' }],
     ['read_file', { path: '.env' }],
-    ['browser_upload', { paths: 'photo.png', ref: 4 }]
+    ['browser_upload', { paths: 'photo.png', ref: 4 }],
+    ['memory', { action: 'forget', query: 'n1' }]
   ]
   for (const [toolName, args] of critical) {
     globalThis.__sent = []
