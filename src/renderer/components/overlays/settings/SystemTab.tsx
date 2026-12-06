@@ -1,4 +1,4 @@
-import { FolderOpen, Gauge, Languages, Monitor, Moon, Palette, ShieldCheck, Sun } from 'lucide-react'
+import { FolderOpen, Gauge, Info, Languages, Monitor, Moon, Palette, ShieldCheck, Sun } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import {
   DEFAULT_COMMAND_TIMEOUT_SEC,
@@ -7,6 +7,7 @@ import {
   DEFAULT_MAX_RUN_MS,
   DEFAULT_MAX_STEPS,
   DEFAULT_MAX_TOTAL_STEPS,
+  type AppInfo,
   type Lang
 } from '@shared/types'
 import { useStore } from '@/lib/store'
@@ -52,6 +53,12 @@ export default function SystemTab() {
 
   const [root, setRoot] = useState(settings?.workspaceRoot ?? '')
   useEffect(() => { setRoot(settings?.workspaceRoot ?? '') }, [settings?.workspaceRoot])
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  useEffect(() => {
+    let alive = true
+    void window.nt.app.info().then((x) => { if (alive) setAppInfo(x) }).catch(() => {})
+    return () => { alive = false }
+  }, [])
 
   if (!settings) return null
 
@@ -190,6 +197,42 @@ export default function SystemTab() {
             )
           })}
         </div>
+      </SectionCard>
+
+      <SectionCard
+        icon={Info}
+        title={lang === 'ar' ? 'حول التطبيق والخصوصية' : 'About & privacy'}
+        desc={lang === 'ar' ? 'الإصدار والمنصة وأماكن تخزين بياناتك.' : 'Version, platform, and where your data lives.'}
+      >
+        {appInfo && (
+          <div className="set-grid set-grid-2">
+            {[
+              [lang === 'ar' ? 'الإصدار' : 'Version', appInfo.version],
+              ['Electron / Chrome / Node', `${appInfo.electron} / ${appInfo.chrome} / ${appInfo.node}`],
+              [lang === 'ar' ? 'المنصة' : 'Platform', `${appInfo.platform} ${appInfo.arch}`],
+              [lang === 'ar' ? 'مجلد البيانات' : 'Data folder', appInfo.userData],
+              [lang === 'ar' ? 'السجلات' : 'Logs', appInfo.logsDir]
+            ].map(([label, value]) => (
+              <div key={label} className="set-limit">
+                <span className="set-label">{label}</span>
+                <span className="mono t-sm break-all text-mute" dir="ltr">{value}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="btn" onClick={() => void window.nt.app.openDataFolder('data').catch(() => {})}>
+            <FolderOpen size={15} /> {lang === 'ar' ? 'فتح مجلد البيانات' : 'Open data folder'}
+          </button>
+          <button type="button" className="btn" onClick={() => void window.nt.app.openDataFolder('logs').catch(() => {})}>
+            <FolderOpen size={15} /> {lang === 'ar' ? 'فتح السجلات' : 'Open logs'}
+          </button>
+        </div>
+        <p className="set-hint">
+          {lang === 'ar'
+            ? 'لا يجمع المطوّر أي بيانات ولا توجد تيليمترية. تبقى المحادثات والمشاريع والإعدادات على جهازك، ويُرسل السياق فقط إلى مزوّد النموذج الذي اخترته عند بدء العمل (وفي وضع Agent قد تُرسل لقطات الشاشة والحافظة). مفاتيح API ورمز GitHub مشفّرة عبر نظام ويندوز. يمكنك حذف المحادثات والمشاريع من التطبيق، أو حذف مجلد البيانات كاملاً بعد إغلاقه.'
+            : 'The developer collects no data and there is no telemetry. Chats, projects, and settings stay on your machine; context is sent only to the model provider you chose when you start a run (Agent mode may also send screenshots and clipboard content). API keys and the GitHub token are encrypted by Windows. You can delete chats and projects in the app, or delete the whole data folder after closing it.'}
+        </p>
       </SectionCard>
     </div>
   )

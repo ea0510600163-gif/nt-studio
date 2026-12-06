@@ -1,5 +1,6 @@
 import type {
   AgentEvent,
+  AppInfo,
   ApprovalRequest,
   Bounds,
   ComputerControlAction,
@@ -108,6 +109,10 @@ export interface NtApi {
     toggleMaximize(): Promise<void>
     close(): Promise<void>
     isMaximized(): Promise<boolean>
+  }
+  app: {
+    info(): Promise<AppInfo>
+    openDataFolder(which: 'data' | 'logs'): Promise<string | null>
   }
   fs: {
     tree(sessionId: string): Promise<FileNode[]>

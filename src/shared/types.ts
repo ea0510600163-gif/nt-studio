@@ -326,3 +326,14 @@ export interface ProcInfo {
   running: boolean
   exitCode: number | null
 }
+
+export interface AppInfo {
+  version: string
+  electron: string
+  chrome: string
+  node: string
+  platform: string
+  arch: string
+  userData: string
+  logsDir: string
+}

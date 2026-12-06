@@ -70,6 +70,10 @@ const api: NtApi = {
     close: () => inv('window:close'),
     isMaximized: () => inv('window:isMaximized')
   },
+  app: {
+    info: () => inv('app:info'),
+    openDataFolder: (which) => inv('app:openDataFolder', which)
+  },
   fs: {
     tree: (id) => inv('fs:tree', id),
     read: (id, p) => inv('fs:read', id, p),

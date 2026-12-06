@@ -6,6 +6,9 @@
   "main": "./out/main/index.js",
   "author": "NT",
   "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",

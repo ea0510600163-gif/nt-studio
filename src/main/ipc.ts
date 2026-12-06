@@ -1,8 +1,8 @@
-﻿import { dialog, ipcMain, shell } from 'electron'
-import { existsSync, readFileSync, readdirSync, statSync } from 'fs'
+﻿import { app, dialog, ipcMain, shell } from 'electron'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'fs'
 import { readdir } from 'fs/promises'
 import { basename, extname, isAbsolute, join, relative, resolve } from 'path'
-import type { Bounds, ComputerControlAction, DeviceKind, FileNode, ImageAttachment, LoadedSession, ModelRef, PickedFile, PickedFolder, ProviderInput, SessionMode, SkillInfo } from '@shared/types'
+import type { AppInfo, Bounds, ComputerControlAction, DeviceKind, FileNode, ImageAttachment, LoadedSession, ModelRef, PickedFile, PickedFolder, ProviderInput, SessionMode, SkillInfo } from '@shared/types'
 import { validateImages } from '@shared/images'
 import { isLocalUrl } from '@shared/trusted'
 import { answerAsk, runAgent } from './agent/loop'
@@ -331,6 +331,23 @@ export function registerIpc() {
   })
   h('window:close', () => own()?.close())
   h('window:isMaximized', () => !!own()?.isMaximized())
+
+  h('app:info', (): AppInfo => ({
+    version: app.getVersion(),
+    electron: process.versions.electron ?? '',
+    chrome: process.versions.chrome ?? '',
+    node: process.versions.node ?? '',
+    platform: process.platform,
+    arch: process.arch,
+    userData: app.getPath('userData'),
+    logsDir: join(app.getPath('userData'), 'logs')
+  }))
+  h('app:openDataFolder', async (_e, which: 'data' | 'logs') => {
+    const dir = which === 'logs' ? join(app.getPath('userData'), 'logs') : app.getPath('userData')
+    mkdirSync(dir, { recursive: true })
+    const err = await shell.openPath(dir)
+    return err || null
+  })
 
   h('fs:tree', async (_e, id: string): Promise<FileNode[]> => {
     const s = sessionFor(id)
