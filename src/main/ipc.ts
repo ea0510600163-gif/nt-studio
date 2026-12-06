@@ -1,4 +1,4 @@
-import { dialog, ipcMain, shell } from 'electron'
+﻿import { dialog, ipcMain, shell } from 'electron'
 import { existsSync, readFileSync, readdirSync, statSync } from 'fs'
 import { readdir } from 'fs/promises'
 import { basename, extname, isAbsolute, join, relative, resolve } from 'path'
@@ -42,7 +42,7 @@ function loaded(s: Session): LoadedSession {
 function sessionFor(id: string): Session {
   const s = getSession(id)
   if (s) return s
-  throw new Error('الجلسة غير موجودة')
+  throw new Error('ط§ظ„ط¬ظ„ط³ط© ط؛ظٹط± ظ…ظˆط¬ظˆط¯ط©')
 }
 
 async function tree(dir: string, root: string, depth: number, counter: { n: number }): Promise<FileNode[]> {
@@ -75,9 +75,9 @@ export function registerIpc() {
     }
   }
   const h = (channel: string, fn: (...a: any[]) => unknown, studioOnly = true) => {
-    if (ipcMain.listenerCount(channel)) throw new Error(`القناة مسجَّلة مسبقاً: ${channel}`)
+    if (ipcMain.listenerCount(channel)) throw new Error(`ط§ظ„ظ‚ظ†ط§ط© ظ…ط³ط¬ظژظ‘ظ„ط© ظ…ط³ط¨ظ‚ط§ظ‹: ${channel}`)
     ipcMain.handle(channel, (e, ...args) => {
-      if (!fromStudio(e) && (studioOnly || !fromPane(e))) throw new Error('مصدر غير موثوق')
+      if (!fromStudio(e) && (studioOnly || !fromPane(e))) throw new Error('ظ…طµط¯ط± ط؛ظٹط± ظ…ظˆط«ظˆظ‚')
       return fn(e, ...args)
     })
   }
@@ -98,14 +98,14 @@ export function registerIpc() {
   })
   h('providers:test', async (_e, id: string, modelId?: string) => {
     const p = getProvider(id)
-    if (!p) return { ok: false, message: 'المزود غير موجود' }
+    if (!p) return { ok: false, message: 'ط§ظ„ظ…ط²ظˆط¯ ط؛ظٹط± ظ…ظˆط¬ظˆط¯' }
     const target = resolveModel({ providerId: id, modelId: modelId ?? p.models[0]?.id ?? '' })
-    if (!target || !target.model.id) return { ok: false, message: 'لا يوجد نموذج لاختباره' }
+    if (!target || !target.model.id) return { ok: false, message: 'ظ„ط§ ظٹظˆط¬ط¯ ظ†ظ…ظˆط°ط¬ ظ„ط§ط®طھط¨ط§ط±ظ‡' }
     const ctl = new AbortController()
     const t = setTimeout(() => ctl.abort(), 25000)
     try {
       const r = await callLlm({ system: 'Reply with the single word: ok', messages: [{ role: 'user', content: [{ type: 'text', text: 'ping' }] }], tools: [], target, signal: ctl.signal, maxTokens: 16 }, { onText: () => {}, onThinking: () => {} })
-      return { ok: true, message: `الاتصال سليم (${r.content.length ? 'رد النموذج' : 'بلا نص'})` }
+      return { ok: true, message: `ط§ظ„ط§طھطµط§ظ„ ط³ظ„ظٹظ… (${r.content.length ? 'ط±ط¯ ط§ظ„ظ†ظ…ظˆط°ط¬' : 'ط¨ظ„ط§ ظ†طµ'})` }
     } catch (e) {
       return { ok: false, message: errMsg(e).slice(0, 300) }
     } finally {
@@ -135,7 +135,7 @@ export function registerIpc() {
     const w = own()
     if (!w) return { imported: [], failed: [] }
     const res = await dialog.showOpenDialog(w, {
-      title: 'اختر ملفات مهارات (Markdown)',
+      title: 'ط§ط®طھط± ظ…ظ„ظپط§طھ ظ…ظ‡ط§ط±ط§طھ (Markdown)',
       properties: ['openFile', 'multiSelections'],
       filters: [{ name: 'Skill markdown', extensions: ['md', 'markdown', 'txt'] }]
     })
@@ -148,7 +148,7 @@ export function registerIpc() {
         imported.push(importSkillFile(dir, p))
       } catch (e) {
         failed.push(basename(p))
-        log.warn(`تعذّر استيراد ملف المهارة ${p}`, errMsg(e))
+        log.warn(`طھط¹ط°ظ‘ط± ط§ط³طھظٹط±ط§ط¯ ظ…ظ„ظپ ط§ظ„ظ…ظ‡ط§ط±ط© ${p}`, errMsg(e))
       }
     }
     if (imported.length) send('skills:changed', null)
@@ -177,13 +177,13 @@ export function registerIpc() {
   h('projects:import', async (): Promise<LoadedSession | null> => {
     const w = own()
     if (!w) return null
-    const res = await dialog.showOpenDialog(w, { title: 'اختر مجلد المشروع', properties: ['openDirectory'] })
+    const res = await dialog.showOpenDialog(w, { title: 'ط§ط®طھط± ظ…ط¬ظ„ط¯ ط§ظ„ظ…ط´ط±ظˆط¹', properties: ['openDirectory'] })
     if (res.canceled || !res.filePaths[0]) return null
     return openProjectSession(importProject(res.filePaths[0]).id)
   })
   h('projects:undo', async (_e, projectId: string) => {
     const p = getProject(projectId)
-    return p ? (await undoLast(p.dir)).text : 'مشروع غير موجود'
+    return p ? (await undoLast(p.dir)).text : 'ظ…ط´ط±ظˆط¹ ط؛ظٹط± ظ…ظˆط¬ظˆط¯'
   })
   h('projects:reveal', (_e, projectId: string) => {
     const p = getProject(projectId)
@@ -192,14 +192,14 @@ export function registerIpc() {
   h('projects:delete', async (_e, projectId: string): Promise<{ removed: boolean; sessions: number }> => {
     const p = getProject(projectId)
     if (!p) return { removed: false, sessions: 0 }
-    if ([...allLive()].some((s) => s.projectId === projectId && s.running)) throw new Error('أوقف التنفيذ الجاري في المشروع قبل حذفه.')
+    if ([...allLive()].some((s) => s.projectId === projectId && s.running)) throw new Error('ط£ظˆظ‚ظپ ط§ظ„طھظ†ظپظٹط° ط§ظ„ط¬ط§ط±ظٹ ظپظٹ ط§ظ„ظ…ط´ط±ظˆط¹ ظ‚ط¨ظ„ ط­ط°ظپظ‡.')
     processes.killUnder(p.dir)
     await deleteProject(projectId)
     const sessions = deleteSessionsForProject(projectId)
     return { removed: true, sessions }
   })
   h('projects:deleteAll', async (): Promise<{ removed: number; sessions: number; failed: string[] }> => {
-    if ([...allLive()].some((s) => s.running)) throw new Error('أوقف التنفيذ الجاري قبل حذف المشاريع.')
+    if ([...allLive()].some((s) => s.running)) throw new Error('ط£ظˆظ‚ظپ ط§ظ„طھظ†ظپظٹط° ط§ظ„ط¬ط§ط±ظٹ ظ‚ط¨ظ„ ط­ط°ظپ ط§ظ„ظ…ط´ط§ط±ظٹط¹.')
     let removed = 0
     let sessions = 0
     const failed: string[] = []
@@ -226,35 +226,35 @@ export function registerIpc() {
   h('sessions:list', () => listSessions())
   h('sessions:deleteAll', () => deleteAllSessions())
 
-  h('agent:send', (e, id: string, text: string, model?: ModelRef, images?: ImageAttachment[]) => {
+  h('agent:send', (_e, id: string, text: string, model?: ModelRef, images?: ImageAttachment[]) => {
     const s = sessionFor(id)
     const safe = validateImages(images ?? [])
     if (safe.error) throw new Error(safe.error)
     if (s.running) s.pending.push({ text, images: safe.ok })
     else
       void runAgent(s, { userText: text, model, images: safe.ok }).catch((e) => {
-        log.error('فشل تشغيل الوكيل', errMsg(e))
+        log.error('ظپط´ظ„ طھط´ط؛ظٹظ„ ط§ظ„ظˆظƒظٹظ„', errMsg(e))
         s.running = false
         s.abort = null
         s.save()
-        send('agent:event', { t: 'notice', sessionId: s.id, level: 'error', text: `توقف الوكيل: ${errMsg(e)}. يمكنك الضغط على «إرسال» مجدداً.` })
+        send('agent:event', { t: 'notice', sessionId: s.id, level: 'error', text: `طھظˆظ‚ظپ ط§ظ„ظˆظƒظٹظ„: ${errMsg(e)}. ظٹظ…ظƒظ†ظƒ ط§ظ„ط¶ط؛ط· ط¹ظ„ظ‰ آ«ط¥ط±ط³ط§ظ„آ» ظ…ط¬ط¯ط¯ط§ظ‹.` })
         send('agent:event', { t: 'run_end', sessionId: s.id, reason: 'error' })
       })
   })
-  h('agent:regenerate', (e, id: string, model?: ModelRef) => {
+  h('agent:regenerate', (_e, id: string, model?: ModelRef) => {
     const s = sessionFor(id)
     const warn = (text: string) => send('agent:event', { t: 'notice', sessionId: s.id, level: 'warn', text })
     if (s.running) {
-      warn('الوكيل يعمل الآن — أوقفه قبل إعادة التوليد.')
+      warn('ط§ظ„ظˆظƒظٹظ„ ظٹط¹ظ…ظ„ ط§ظ„ط¢ظ† â€” ط£ظˆظ‚ظپظ‡ ظ‚ط¨ظ„ ط¥ط¹ط§ط¯ط© ط§ظ„طھظˆظ„ظٹط¯.')
       return
     }
     if (s.mode === 'agent') {
-      warn('إعادة التوليد متاحة في وضع Studio فقط.')
+      warn('ط¥ط¹ط§ط¯ط© ط§ظ„طھظˆظ„ظٹط¯ ظ…طھط§ط­ط© ظپظٹ ظˆط¶ط¹ Studio ظپظ‚ط·.')
       return
     }
     const req = lastUserRequest(s.messages)
     if (!req) {
-      warn('لا يوجد طلب سابق لإعادة توليده.')
+      warn('ظ„ط§ ظٹظˆط¬ط¯ ط·ظ„ط¨ ط³ط§ط¨ظ‚ ظ„ط¥ط¹ط§ط¯ط© طھظˆظ„ظٹط¯ظ‡.')
       return
     }
     s.messages = s.messages.slice(0, req.index)
@@ -262,32 +262,32 @@ export function registerIpc() {
     s.save()
     log.info('agent:regenerate', id)
     void runAgent(s, { userText: req.text, model, images: req.images }).catch((e) => {
-      log.error('فشل إعادة توليد الوكيل', errMsg(e))
+      log.error('ظپط´ظ„ ط¥ط¹ط§ط¯ط© طھظˆظ„ظٹط¯ ط§ظ„ظˆظƒظٹظ„', errMsg(e))
       s.running = false
       s.abort = null
       s.save()
-      send('agent:event', { t: 'notice', sessionId: s.id, level: 'error', text: `توقف الوكيل: ${errMsg(e)}` })
+      send('agent:event', { t: 'notice', sessionId: s.id, level: 'error', text: `طھظˆظ‚ظپ ط§ظ„ظˆظƒظٹظ„: ${errMsg(e)}` })
       send('agent:event', { t: 'run_end', sessionId: s.id, reason: 'error' })
     })
   })
-  h('agent:resume', (e, id: string, model?: ModelRef) => {
+  h('agent:resume', (_e, id: string, model?: ModelRef) => {
     const s = sessionFor(id)
     void runAgent(s, { model }).catch((e) => {
-      log.error('فشل استئناف الوكيل', errMsg(e))
+      log.error('ظپط´ظ„ ط§ط³طھط¦ظ†ط§ظپ ط§ظ„ظˆظƒظٹظ„', errMsg(e))
       s.running = false
       s.abort = null
       s.save()
-      send('agent:event', { t: 'notice', sessionId: s.id, level: 'error', text: `فشل استئناف العمل: ${errMsg(e)}. يمكنك الضغط على «إرسال» مجدداً.` })
+      send('agent:event', { t: 'notice', sessionId: s.id, level: 'error', text: `ظپط´ظ„ ط§ط³طھط¦ظ†ط§ظپ ط§ظ„ط¹ظ…ظ„: ${errMsg(e)}. ظٹظ…ظƒظ†ظƒ ط§ظ„ط¶ط؛ط· ط¹ظ„ظ‰ آ«ط¥ط±ط³ط§ظ„آ» ظ…ط¬ط¯ط¯ط§ظ‹.` })
       send('agent:event', { t: 'run_end', sessionId: s.id, reason: 'error' })
     })
   })
-  h('agent:stop', (e, id: string) => {
+  h('agent:stop', (_e, id: string) => {
     const s = sessionFor(id)
     log.info('agent:stop', id)
     s.pending.length = 0
     processes.killByOwner(s.id)
     s.abortAll()
-    send('agent:event', { t: 'notice', sessionId: s.id, level: 'warn', text: 'أُوقف الوكيل.' })
+    send('agent:event', { t: 'notice', sessionId: s.id, level: 'warn', text: 'ط£ظڈظˆظ‚ظپ ط§ظ„ظˆظƒظٹظ„.' })
   })
   h('agent:answer', (_e, askId: string, value: string) => {
     for (const s of allLive()) answerAsk(s, askId, value)
@@ -298,7 +298,7 @@ export function registerIpc() {
     for (const s of live) { s.pending.length = 0; s.abortAll() }
     processes.killAll()
     for (const s of live)
-      send('agent:event', { t: 'notice', sessionId: s.id, level: 'warn', text: 'أُوقف كل شيء: الوكيل وكل العمليات.' })
+      send('agent:event', { t: 'notice', sessionId: s.id, level: 'warn', text: 'ط£ظڈظˆظ‚ظپ ظƒظ„ ط´ظٹط،: ط§ظ„ظˆظƒظٹظ„ ظˆظƒظ„ ط§ظ„ط¹ظ…ظ„ظٹط§طھ.' })
   })
 
   h('preview:setBounds', (_e, b: Bounds) => preview.setBounds(b))
@@ -315,7 +315,7 @@ export function registerIpc() {
       target.pending.length = 0
       processes.killByOwner(target.id)
       target.abortAll()
-      send('agent:event', { t: 'notice', sessionId: target.id, level: 'warn', text: 'أُوقف إيجنت الكمبيوتر.' })
+      send('agent:event', { t: 'notice', sessionId: target.id, level: 'warn', text: 'ط£ظڈظˆظ‚ظپ ط¥ظٹط¬ظ†طھ ط§ظ„ظƒظ…ط¨ظٹظˆطھط±.' })
     }
   })
 
@@ -332,27 +332,27 @@ export function registerIpc() {
   h('window:close', () => own()?.close())
   h('window:isMaximized', () => !!own()?.isMaximized())
 
-  h('fs:tree', async (e, id: string): Promise<FileNode[]> => {
+  h('fs:tree', async (_e, id: string): Promise<FileNode[]> => {
     const s = sessionFor(id)
     const dir = s.project?.dir ?? getSettings().workspaceRoot
     return dir && existsSync(dir) ? tree(dir, dir, 4, { n: 0 }) : []
   })
-  h('fs:read', (e, id: string, path: string) => {
+  h('fs:read', (_e, id: string, path: string) => {
     const s = sessionFor(id)
     const base = s.project?.dir ?? getSettings().workspaceRoot
     const full = isAbsolute(path) ? resolve(path) : join(base, path)
-    if (!underDir(base, full)) throw new Error('المسار خارج مساحة المشروع')
-    if (!existsSync(full)) throw new Error('الملف غير موجود')
+    if (!underDir(base, full)) throw new Error('ط§ظ„ظ…ط³ط§ط± ط®ط§ط±ط¬ ظ…ط³ط§ط­ط© ط§ظ„ظ…ط´ط±ظˆط¹')
+    if (!existsSync(full)) throw new Error('ط§ظ„ظ…ظ„ظپ ط؛ظٹط± ظ…ظˆط¬ظˆط¯')
     const st = statSync(full)
-    if (st.size > 1_500_000) return `(ملف كبير: ${(st.size / 1024).toFixed(0)}KB)`
+    if (st.size > 1_500_000) return `(ظ…ظ„ظپ ظƒط¨ظٹط±: ${(st.size / 1024).toFixed(0)}KB)`
     const buf = readFileSync(full)
-    return buf.subarray(0, 4000).includes(0) ? '(ملف ثنائي)' : buf.toString('utf8')
+    return buf.subarray(0, 4000).includes(0) ? '(ظ…ظ„ظپ ط«ظ†ط§ط¦ظٹ)' : buf.toString('utf8')
   })
   h('fs:pickFiles', async (): Promise<PickedFile[]> => {
     const w = own()
     if (!w) return []
     const res = await dialog.showOpenDialog(w, {
-      title: 'اختر ملفات لإرفاقها',
+      title: 'ط§ط®طھط± ظ…ظ„ظپط§طھ ظ„ط¥ط±ظپط§ظ‚ظ‡ط§',
       properties: ['openFile', 'multiSelections']
     })
     if (res.canceled || !res.filePaths.length) return []
@@ -375,7 +375,7 @@ export function registerIpc() {
           if (!buf.subarray(0, 2000).includes(0)) {
             const full = buf.toString('utf8').slice(0, 12000)
             const take = Math.min(full.length, previewBudget)
-            previewText = take < full.length ? `${full.slice(0, take)}\n…[باقي الملف مقتطع — استخدم read_file]` : full
+            previewText = take < full.length ? `${full.slice(0, take)}\nâ€¦[ط¨ط§ظ‚ظٹ ط§ظ„ظ…ظ„ظپ ظ…ظ‚طھط·ط¹ â€” ط§ط³طھط®ط¯ظ… read_file]` : full
             previewBudget -= take
           }
         }
@@ -388,7 +388,7 @@ export function registerIpc() {
     const w = own()
     if (!w) return null
     const res = await dialog.showOpenDialog(w, {
-      title: 'اختر مجلداً للعمل عليه',
+      title: 'ط§ط®طھط± ظ…ط¬ظ„ط¯ط§ظ‹ ظ„ظ„ط¹ظ…ظ„ ط¹ظ„ظٹظ‡',
       properties: ['openDirectory']
     })
     if (res.canceled || !res.filePaths[0]) return null

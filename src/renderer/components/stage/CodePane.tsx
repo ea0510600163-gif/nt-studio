@@ -9,6 +9,7 @@ import Empty from './Empty'
 type Hljs = typeof import('highlight.js/lib/common').default
 
 const HL_MAX = 400 * 1024
+const AUTO_HL_MAX = 120 * 1024
 
 const escapeHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 
@@ -194,7 +195,10 @@ export default function CodePane() {
     if (!hl) return { html: escapeHtml(src), degraded: false }
     if (src.length > HL_MAX) return { html: escapeHtml(src), degraded: true }
     try {
-      return { html: hl.getLanguage(ext) ? hl.highlight(src, { language: ext }).value : hl.highlightAuto(src).value, degraded: false }
+      const known = hl.getLanguage(ext)
+      if (known) return { html: hl.highlight(src, { language: ext }).value, degraded: false }
+      if (src.length > AUTO_HL_MAX) return { html: escapeHtml(src), degraded: true }
+      return { html: hl.highlightAuto(src).value, degraded: false }
     } catch {
       return { html: escapeHtml(src), degraded: false }
     }

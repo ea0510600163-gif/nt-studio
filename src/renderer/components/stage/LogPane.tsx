@@ -6,8 +6,6 @@ import { useLang } from '@/lib/i18n'
 import { CATS, toolMeta } from '@/lib/toolMeta'
 import Empty from './Empty'
 
-const LOG_TIME = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
-
 type LogFilter = 'all' | 'tools' | 'notices' | 'errors'
 
 function logStatus(l: LogEntry, lang: Lang): { icon: ReactNode; text: string } {
@@ -25,6 +23,10 @@ export default function LogPane() {
   const tab = useStore((s) => s.tab)
   const [filter, setFilter] = useState<LogFilter>('all')
   const ref = useRef<HTMLDivElement>(null)
+  const timeFmt = useMemo(
+    () => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
+    [lang]
+  )
 
   const filtered = useMemo(() => {
     if (filter === 'tools') return log.filter((l) => l.kind === 'tool')
@@ -78,7 +80,7 @@ export default function LogPane() {
               const Icon = m?.icon
               return (
                 <div key={l.id} className="flex items-center gap-2.5 rounded-lg border border-hair/40 bg-surface/50 px-3 py-1.5 t-xs">
-                  <span className="num mono shrink-0 text-[11px] text-faint">{LOG_TIME.format(l.ts)}</span>
+                  <span className="num mono shrink-0 text-[11px] text-faint">{timeFmt.format(l.ts)}</span>
                   <span role="img" aria-label={st.text} title={st.text} className="inline-flex shrink-0">{st.icon}</span>
                   {m && Icon ? (
                     <>

@@ -48,7 +48,7 @@ const COMMAND_RULES: CommandRule[] = [
   { re: /\b(?:stop|set)-service\b|\b(?:enable|disable)-windowsoptionalfeature\b|\bset-executionpolicy\b|\b(?:sc(?:\.exe)?\s+config)\b/i, reason: 'تعديل خدمة أو سياسة أو ميزة من مزايا ويندوز' },
   { re: /\b(?:net\s+(?:user|localgroup)\b.*\/(?:add|delete)|new-localuser\b|remove-localuser\b|add-localgroupmember\b|remove-localgroupmember\b)/i, reason: 'تعديل حسابات المستخدمين أو مجموعاتهم' },
   { re: /\b(?:start-process\b[^\r\n]*\b-verb\s+runas\b|runas(?:\.exe)?\b)/i, reason: 'طلب تشغيل بصلاحيات مرتفعة' },
-  { re: /\binvoke-expression\b|\biex\b/i, reason: 'تنفيذ كود مُولَّد أثناء التشغيل عبر Invoke-Expression — أي نص يمكن أن يصبح أمرًا' },
+  { re: /\binvoke-expression\b|\biex\b|(?:^|[\s;|&(])(?:-|--)(?:enc|encodedcommand)\b|\bfrombase64string\b/i, reason: 'تنفيذ كود مُولَّد أو مشفّر أثناء التشغيل (Invoke-Expression / EncodedCommand / Base64) — يتجاوز الفحص النصي' },
   { re: /\badd-type\b[^\r\n]*-\s*typedefinition\b|\badd-type\b[^\r\n]*-\s*memberdefinition\b/i, reason: 'ترجمة وتحميل كود C# مضمّن داخل الأمر نفسه' },
   { re: /assembly\]?::load(?:from|file)?\b/i, reason: 'تحميل تجميع كود (Assembly) في الذاكرة وتنفيذه مباشرة' },
   { re: /\bset-mppreference\b[^\r\n]*disable/i, reason: 'تعطيل مكونات حماية ويندوز (Defender)' },
@@ -56,7 +56,7 @@ const COMMAND_RULES: CommandRule[] = [
   { re: /\bremove-item\b|\brm\b|\bdel\b|\berase\b|\brmdir\b|\brd\b|\bri\b|\bclear-content\b|\bclear-item\b|::delete\s*\(/i, reason: 'حذف ملفات أو مجلدات أو إفراغ محتواها' },
   { re: /\bgit\s+(?:reset\s+--hard|checkout\s+--\s|clean\b.*\s-\w*f|push\b.*\s--force)/i, reason: 'إلغاء تغييرات Git أو حذف ملفات غير متتبعة أو كتابة فوق الفرع البعيد' },
   { re: /\b(?:vssadmin|wbadmin)\b[^\r\n]*\bdelete\b|\bclear-recyclebin\b|\bunregister-scheduledtask\b|\bschtasks\b[^\r\n]*\/delete\b|\bremove-(?:mppreference|windowsimage)\b/i, reason: 'حذف نسخ احتياطي أو ظلّي أو مهمة مجدولة من النظام' },
-  { re: /\bgit\s+push\b|\bnpm\s+publish\b|\bcurl(?:\.exe)?\b[^\r\n]*(?:\s-(?:T|F|d|D)\b|\s--(?:upload-file|form|data(?:-binary)?))|\binvoke-(?:webrequest|restmethod)\b[^\r\n]*(?:-method\s+(?:post|put|patch)|-infile\b|-body\b)|\b(?:scp|sftp|azcopy)\b/i, reason: 'رفع بيانات أو نشرها إلى خدمة خارجية' }
+  { re: /\bgit\s+push\b|\bnpm\s+publish\b|\bcurl(?:\.exe)?\b[^\r\n]*(?:\s-(?:T|F|d|D)\b|\s--(?:upload-file|form|data(?:-binary)?))|\binvoke-(?:webrequest|restmethod)\b[^\r\n]*(?:-method\s+(?:post|put|patch)|-infile\b|-body\b)|\b(?:scp|sftp|azcopy|start-bitstransfer|bitsadmin)\b/i, reason: 'رفع بيانات أو نشرها إلى خدمة خارجية' }
 ]
 
 const KILL_RE = /\bstop-process\b|\btaskkill\b|\bkill\b/i

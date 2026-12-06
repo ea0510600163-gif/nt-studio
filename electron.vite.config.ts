@@ -2,8 +2,15 @@ import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { resolve } from 'path'
+import type { Plugin } from 'vite'
 
 const alias = { '@shared': resolve('src/shared') }
+
+const devCsp: Plugin = {
+  name: 'nt-dev-csp',
+  apply: 'serve',
+  transformIndexHtml: (html) => html.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
+}
 
 function manualChunks(id: string): string | undefined {
   const n = id.replace(/\\/g, '/')
@@ -28,7 +35,7 @@ export default defineConfig({
   },
   renderer: {
     resolve: { alias: { ...alias, '@': resolve('src/renderer') } },
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), devCsp],
     build: { rollupOptions: { output: { manualChunks } } }
   }
 })

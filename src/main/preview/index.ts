@@ -204,7 +204,7 @@ class PreviewManager {
       try {
         child.webContents.setWindowOpenHandler(({ url }) => {
           try {
-            if (url && url !== 'about:blank') void child.webContents.loadURL(url)
+            if (url && url !== 'about:blank' && /^https?:\/\//i.test(url)) void child.webContents.loadURL(url)
           } catch {}
           return { action: 'deny' }
         })
@@ -301,8 +301,10 @@ class PreviewManager {
     this.win.contentView.addChildView(v)
     this.touch()
     const wc = v.webContents
-    wc.setWindowOpenHandler(({ features }) => {
+    wc.setWindowOpenHandler(({ url, features }) => {
       try {
+        const allowed = url === 'about:blank' || /^https?:\/\//i.test(url)
+        if (!allowed) return { action: 'deny' as const }
         return { action: 'allow' as const, overrideBrowserWindowOptions: this.popupOptions(features ?? '') }
       } catch {
         return { action: 'deny' as const }
@@ -663,10 +665,10 @@ class PreviewManager {
     }
   }
 
-  insertText(text: string) {
+  async insertText(text: string) {
     try {
       const wc = this.activeWc()
-      if (wc && !wc.isDestroyed()) void wc.insertText(text)
+      if (wc && !wc.isDestroyed()) await wc.insertText(text)
     } catch {}
   }
 }

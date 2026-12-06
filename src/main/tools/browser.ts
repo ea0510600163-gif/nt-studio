@@ -282,7 +282,7 @@ export const browserTools: Tool[] = [
       const before = errCount()
       const r = await preview.exec<any>(resolverJs({ ref: i.ref, selector: i.selector, text: i.text, focus: true, clear: i.clear !== false }))
       if (!r.ok) return fail(r.error)
-      preview.insertText(String(i.value))
+      await preview.insertText(String(i.value))
       await nextFrame()
       if (i.submit) {
         await preview.key('Enter')
