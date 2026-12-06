@@ -1,5 +1,6 @@
 import { errMsg, uid } from '../util/index'
 import { catalogFor } from '../../shared/catalogs'
+import { authHeaders, endpointUrl, isAzureOpenAi } from '../../shared/endpoint'
 import { enrichModel, metaFromItem, modelId } from '../../shared/modelMeta'
 import type { ApiStyle, ModelInfo } from '../../shared/types'
 import { anthropicBlocks, newAnthropicState, reduceAnthropic } from './anthropicParse'
@@ -166,9 +167,9 @@ export function toOpenAi(system: string, msgs: Msg[], vision: boolean): any[] {
 
 async function openai(req: LlmRequest, onText: (s: string) => void, onThinking: (s: string) => void, onToolStart: (id: string, name: string) => void, vision: boolean, native: boolean): Promise<LlmResult> {
   const { provider, model } = req.target
-  const url = provider.baseUrl.replace(/\/+$/, '') + '/chat/completions'
+  const url = endpointUrl(provider.baseUrl, 'openai', 'chat')
   const headers: Record<string, string> = {
-    ...(provider.apiKey ? { authorization: `Bearer ${provider.apiKey}` } : {}),
+    ...authHeaders('openai', provider.baseUrl, provider.apiKey),
     ...opencodeHeaders(provider.opencode, req.sessionId)
   }
   const build = (useCompletion: boolean) => {
@@ -316,13 +317,8 @@ export function toAnthropic(msgs: Msg[], vision: boolean): any[] {
 
 async function anthropic(req: LlmRequest, onText: (s: string) => void, onThinking: (s: string) => void, onToolStart: (id: string, name: string) => void, vision: boolean, native: boolean): Promise<LlmResult> {
   const { provider, model } = req.target
-  const base = provider.baseUrl.replace(/\/+$/, '')
-  const url = /\/v1$/.test(base) ? `${base}/messages` : `${base}/v1/messages`
-  const headers: Record<string, string> = { 'anthropic-version': '2023-06-01' }
-  if (provider.apiKey) {
-    headers['x-api-key'] = provider.apiKey
-    headers['authorization'] = `Bearer ${provider.apiKey}`
-  }
+  const url = endpointUrl(provider.baseUrl, 'anthropic', 'messages')
+  const headers: Record<string, string> = { 'anthropic-version': '2023-06-01', ...authHeaders('anthropic', provider.baseUrl, provider.apiKey) }
   Object.assign(headers, opencodeHeaders(provider.opencode, req.sessionId))
   const body: any = { model: model.id, system: anthropicSystemWithCache(req.system), messages: toAnthropic(req.messages, vision), max_tokens: req.maxTokens, stream: true }
   if (native) body.tools = req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }))
@@ -343,15 +339,15 @@ async function anthropic(req: LlmRequest, onText: (s: string) => void, onThinkin
 }
 
 export async function fetchModelList(baseUrl: string, apiKey: string, style: ApiStyle): Promise<ModelInfo[]> {
-  const base = baseUrl.replace(/\/+$/, '')
-  const url = style === 'anthropic' ? (/\/v1$/.test(base) ? `${base}/models?limit=100` : `${base}/v1/models?limit=100`) : `${base}/models`
+  if (isAzureOpenAi(baseUrl))
+    throw new Error('Azure OpenAI لا يعرض /models عبر واجهة الاستدلال؛ أضف أسماء النشر (deployment) يدويًا في حقل النموذج.')
+  const u = new URL(endpointUrl(baseUrl, style, 'models'))
+  if (style === 'anthropic') u.searchParams.set('limit', '100')
+  const url = u.toString()
   const headers: Record<string, string> = {
     'user-agent': 'NT-Studio/1.0',
-    ...(style === 'anthropic'
-      ? { 'anthropic-version': '2023-06-01', ...(apiKey ? { 'x-api-key': apiKey, authorization: `Bearer ${apiKey}` } : {}) }
-      : apiKey
-        ? { authorization: `Bearer ${apiKey}` }
-        : {})
+    ...(style === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}),
+    ...authHeaders(style, baseUrl, apiKey)
   }
   let res: Response
   try {

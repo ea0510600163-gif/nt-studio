@@ -41,6 +41,17 @@ function isBinary(buf: Buffer): boolean {
   return false
 }
 
+function writeTextAtomic(p: string, data: string): void {
+  const tmp = `${p}.${process.pid}-${Date.now()}.tmp`
+  writeFileSync(tmp, data)
+  try {
+    renameSync(tmp, p)
+  } catch {
+    rmSync(tmp, { force: true })
+    writeFileSync(p, data)
+  }
+}
+
 function globToRegex(glob: string): RegExp {
   let re = ''
   for (let i = 0; i < glob.length; i++) {
@@ -251,7 +262,7 @@ export const fileTools: Tool[] = [
       mkdirSync(dirname(p), { recursive: true })
       const before = existed ? readForDiff(p) : ''
       if (i.append) appendFileSync(p, content)
-      else writeFileSync(p, content)
+      else writeTextAtomic(p, content)
       changed()
       const lines = content.split('\n').length
       const kind = i.append ? (existed ? 'append' : 'create') : existed ? 'modify' : 'create'
@@ -309,7 +320,7 @@ export const fileTools: Tool[] = [
         totalCount += res.count
       }
 
-      writeFileSync(p, src)
+      writeTextAtomic(p, src)
       changed()
       const diff = makeDiff(p, 'modify', before, src)
       return ok(`عُدّل: ${p} (${totalCount} موضع)`, undefined, diff ?? undefined)
@@ -403,7 +414,7 @@ export const fileTools: Tool[] = [
       const base = resolvePath(ctx.cwd(), String(i.path ?? '.'))
       const re = globToRegex(String(i.pattern).replace(/\\/g, '/'))
       const hits: string[] = []
-      for await (const f of walkAsync(base, 20000)) {
+      for await (const f of walkAsync(base, 20000, ctx.signal)) {
         const r = rel(base, f)
         if (re.test(r) || (!String(i.pattern).includes('/') && re.test(r.split('/').pop()!))) hits.push(r)
         if (hits.length >= 300) break
@@ -437,8 +448,9 @@ export const fileTools: Tool[] = [
       const ctxLines = Math.min(Math.max(Number(i.context) || 0, 0), 5)
       const hits: string[] = []
       const isSingleFile = statSync(base).isFile()
-      const iter = isSingleFile ? (async function* () { yield base })() : walkAsync(base, 20000)
+      const iter = isSingleFile ? (async function* () { yield base })() : walkAsync(base, 20000, ctx.signal)
       for await (const f of iter) {
+        if (ctx.signal.aborted) break
         if (inc) {
           const r = rel(base, f) || f.replace(/\\/g, '/').split('/').pop()!
           if (!inc.test(r) && !(!include.includes('/') && inc.test(r.split('/').pop()!))) continue

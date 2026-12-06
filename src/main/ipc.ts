@@ -1,5 +1,6 @@
 import { dialog, ipcMain, shell } from 'electron'
 import { existsSync, readFileSync, readdirSync, statSync } from 'fs'
+import { readdir } from 'fs/promises'
 import { basename, extname, isAbsolute, join, relative, resolve } from 'path'
 import type { Bounds, ComputerControlAction, DeviceKind, FileNode, ImageAttachment, LoadedSession, ModelRef, PickedFile, PickedFolder, ProviderInput, SessionMode, SkillInfo } from '@shared/types'
 import { validateImages } from '@shared/images'
@@ -44,16 +45,16 @@ function sessionFor(id: string): Session {
   throw new Error('الجلسة غير موجودة')
 }
 
-function tree(dir: string, root: string, depth: number, counter: { n: number }): FileNode[] {
+async function tree(dir: string, root: string, depth: number, counter: { n: number }): Promise<FileNode[]> {
   let ents: import('fs').Dirent[]
-  try { ents = readdirSync(dir, { withFileTypes: true }) } catch { return [] }
+  try { ents = await readdir(dir, { withFileTypes: true }) } catch { return [] }
   ents.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
   const out: FileNode[] = []
   for (const e of ents) {
     if (++counter.n > 1500) break
     if (e.isDirectory()) {
       if (SKIP_DIRS.has(e.name) && e.name !== '.agent') continue
-      out.push({ name: e.name, path: relative(root, join(dir, e.name)).replace(/\\/g, '/'), dir: true, children: depth > 0 ? tree(join(dir, e.name), root, depth - 1, counter) : [] })
+      out.push({ name: e.name, path: relative(root, join(dir, e.name)).replace(/\\/g, '/'), dir: true, children: depth > 0 ? await tree(join(dir, e.name), root, depth - 1, counter) : [] })
     } else out.push({ name: e.name, path: relative(root, join(dir, e.name)).replace(/\\/g, '/'), dir: false })
   }
   return out
@@ -331,7 +332,7 @@ export function registerIpc() {
   h('window:close', () => own()?.close())
   h('window:isMaximized', () => !!own()?.isMaximized())
 
-  h('fs:tree', (e, id: string): FileNode[] => {
+  h('fs:tree', async (e, id: string): Promise<FileNode[]> => {
     const s = sessionFor(id)
     const dir = s.project?.dir ?? getSettings().workspaceRoot
     return dir && existsSync(dir) ? tree(dir, dir, 4, { n: 0 }) : []
@@ -356,6 +357,7 @@ export function registerIpc() {
     })
     if (res.canceled || !res.filePaths.length) return []
     const out: PickedFile[] = []
+    let previewBudget = 24_000
     for (const p of res.filePaths.slice(0, 10)) {
       try {
         const st = statSync(p)
@@ -368,10 +370,13 @@ export function registerIpc() {
           continue
         }
         let previewText: string | undefined
-        if (st.size <= 250_000) {
+        if (st.size <= 250_000 && previewBudget > 0) {
           const buf = readFileSync(p)
           if (!buf.subarray(0, 2000).includes(0)) {
-            previewText = buf.toString('utf8').slice(0, 12000)
+            const full = buf.toString('utf8').slice(0, 12000)
+            const take = Math.min(full.length, previewBudget)
+            previewText = take < full.length ? `${full.slice(0, take)}\n…[باقي الملف مقتطع — استخدم read_file]` : full
+            previewBudget -= take
           }
         }
         out.push({ path: p, name: basename(p), size: st.size, preview: previewText })

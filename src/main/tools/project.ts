@@ -85,7 +85,7 @@ export const projectTools: Tool[] = [
       }
       const done = items.filter((x) => x.status === 'done').length
       const summary = `الخطة محدّثة: ${done}/${items.length} منجز.`
-      if (cp && cp.code !== 0) return fail(`${summary}\n${cp.text}`)
+      if (cp && cp.code !== 0) return ok(`${summary}\nتعذّرت نقطة الاسترجاع: ${cp.text}`)
       return ok(cp ? `${summary}\n${cp.text}` : summary)
     }
   },

@@ -309,6 +309,7 @@ input, textarea, select { font: inherit; color: inherit; }
 
 .thread { position: relative; padding-inline-start: 0; }
 .thread > * + * { margin-top: 8px; }
+.thread > * { content-visibility: auto; contain-intrinsic-size: auto 160px; }
 .thread .bead { display: none; }
 
 @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-brass) 55%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }

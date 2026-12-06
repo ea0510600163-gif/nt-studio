@@ -233,10 +233,11 @@ export function writeTodoFile(dir: string, items: { text: string; status: string
 
 export const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', 'out', '__pycache__', '.venv', 'venv', '.cache', 'coverage', '.turbo', '.agent', 'target', '.idea', '.vscode'])
 
-export async function* walkAsync(dir: string, max = 5000): AsyncGenerator<string> {
+export async function* walkAsync(dir: string, max = 5000, signal?: AbortSignal): AsyncGenerator<string> {
   let n = 0
   const queue = [dir]
   while (queue.length) {
+    if (signal?.aborted) return
     const d = queue.shift()!
     let ents: import('fs').Dirent[]
     try { ents = await readdir(d, { withFileTypes: true }) } catch { continue }
@@ -251,6 +252,23 @@ export async function* walkAsync(dir: string, max = 5000): AsyncGenerator<string
 }
 
 const CODE_EXT = /\.(tsx?|jsx?|mjs|cjs|py|vue|svelte|go|rs|css|html)$/i
+
+const SYMBOL_RE = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|class|interface|type|enum|def)\s+([A-Za-z_$][\w$]*)|^export\s+(?:const|let)\s+([A-Za-z_$][\w$]*)/gm
+const SYMBOL_CAP = 4000
+const symbolCache = new Map<string, { mtimeMs: number; size: number; syms: string[] }>()
+
+async function symbolsOf(f: string, mtimeMs: number, size: number): Promise<string[]> {
+  const hit = symbolCache.get(f)
+  if (hit && hit.mtimeMs === mtimeMs && hit.size === size) return hit.syms
+  const src = await readFile(f, 'utf8')
+  const syms: string[] = []
+  let m: RegExpExecArray | null
+  SYMBOL_RE.lastIndex = 0
+  while ((m = SYMBOL_RE.exec(src)) && syms.length < 12) syms.push(m[1] || m[2])
+  if (symbolCache.size >= SYMBOL_CAP) symbolCache.clear()
+  symbolCache.set(f, { mtimeMs, size, syms })
+  return syms
+}
 
 let repoCache: { dir: string; budget: number; map: string; at: number; rootMtimeMs: number } | null = null
 let repoDirty = true
@@ -282,11 +300,7 @@ async function buildRepoMapAsync(dir: string, budget: number): Promise<string> {
     try {
       const st = await stat(f)
       if (CODE_EXT.test(f) && st.size < 200_000 && !/\.(css|html)$/i.test(f)) {
-        const src = await readFile(f, 'utf8')
-        const re = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?|class|interface|type|enum|def)\s+([A-Za-z_$][\w$]*)|^export\s+(?:const|let)\s+([A-Za-z_$][\w$]*)/gm
-        const syms: string[] = []
-        let m: RegExpExecArray | null
-        while ((m = re.exec(src)) && syms.length < 12) syms.push(m[1] || m[2])
+        const syms = await symbolsOf(f, st.mtimeMs, st.size)
         if (syms.length) line += `  ‹${syms.join(', ')}›`
       }
     } catch {}

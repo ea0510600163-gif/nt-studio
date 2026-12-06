@@ -1,6 +1,8 @@
 import { Check, ChevronDown, CircleAlert, LoaderCircle, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { PRESETS, inferModel } from '@shared/models'
+import { endpointUrl, operationForStyle } from '@shared/endpoint'
+import { isLocalBaseUrl } from '@shared/trusted'
 import type { ApiStyle, Lang, ModelInfo, ProviderPublic } from '@shared/types'
 import { useLang } from '@/lib/i18n'
 import { useStore } from '@/lib/store'
@@ -78,7 +80,8 @@ export default function ProviderForm({ initial, onDone, onCancel }: { initial?: 
   const host = () => { try { return new URL(baseUrl.trim()).hostname } catch { return '' } }
   const urlOk = URL_RE.test(baseUrl.trim())
   const urlBad = baseUrl.trim() !== '' && !urlOk
-  const valid = baseUrl.trim() && urlOk && models.length > 0 && (apiKey.trim() || initial?.hasKey || /localhost|127\.0\.0\.1/.test(baseUrl))
+  const endpointPreview = urlOk ? endpointUrl(baseUrl.trim(), style, operationForStyle(style)) : ''
+  const valid = baseUrl.trim() && urlOk && models.length > 0 && (apiKey.trim() || initial?.hasKey || isLocalBaseUrl(baseUrl))
 
   const addModel = (id: string) => {
     const t = id.trim()
@@ -146,6 +149,8 @@ export default function ProviderForm({ initial, onDone, onCancel }: { initial?: 
           <label className="label">{lang === 'ar' ? 'رابط الـ Base URL' : 'Base URL'}</label>
           <input dir="ltr" className="field mono t-md" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.example.com/v1" aria-invalid={urlBad || undefined} />
           {urlBad && <p className="t-2xs mt-1 text-coral">{errUrl(lang)}</p>}
+          {urlOk && <p className="mono t-2xs mt-1 truncate text-faint" dir="ltr" title={endpointPreview}>{lang === 'ar' ? 'الطلب إلى: ' : 'Endpoint: '}{endpointPreview}</p>}
+          {!urlBad && <p className="t-2xs mt-1 text-faint">{lang === 'ar' ? 'ألصق عنوان المزوّد كما في وثائقه؛ يقبل التطبيق رابط الواجهة الكامل أيضًا.' : 'Paste the provider URL from its docs; a full endpoint URL also works.'}</p>}
         </div>
       </div>
       <div>

@@ -1,4 +1,5 @@
 import { uid } from '../util/index'
+import { authHeaders, endpointUrl } from '../../shared/endpoint'
 import { opencodeHeaders } from './opencode/headers'
 import { parseArgs, postSse } from './transport'
 import { type Block, type ImageData, LlmError, type LlmResult, type LlmRequest, type Msg } from './types'
@@ -35,9 +36,9 @@ function toResponsesInput(msgs: Msg[], vision: boolean): any[] {
 
 export async function responses(req: LlmRequest, onText: (s: string) => void, onThinking: (s: string) => void, onToolStart: (id: string, name: string) => void, vision: boolean, native: boolean): Promise<LlmResult> {
   const { provider, model } = req.target
-  const url = provider.baseUrl.replace(/\/+$/, '') + '/responses'
+  const url = endpointUrl(provider.baseUrl, 'responses', 'responses')
   const headers: Record<string, string> = {
-    ...(provider.apiKey ? { authorization: `Bearer ${provider.apiKey}` } : {}),
+    ...authHeaders('responses', provider.baseUrl, provider.apiKey),
     ...opencodeHeaders(provider.opencode, req.sessionId)
   }
   const body: any = {

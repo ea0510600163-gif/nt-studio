@@ -7,6 +7,7 @@ import { opencodeSessionKey } from '../providers/opencode/sessionKey'
 import { withRetry } from '../providers/retry'
 import { Block, LlmError, Msg } from '../providers/types'
 import { resolveModel } from '../store/providers'
+import { isLocalBaseUrl } from '../../shared/trusted'
 import { abortError, clip, errMsg, isAbort } from '../util/index'
 import { pickModelRef } from '../agent/modelRef'
 import { executeTool } from '../agent/toolExecutor'
@@ -120,10 +121,10 @@ export const subagentTools: Tool[] = [
       const owner = getSession(ctx.sessionId)
       const primary = pickModelRef([owner?.model, settings.defaultModel], resolveModel)
       if (!primary) return fail('لا يوجد نموذج متاح لتشغيل الوكيل الفرعي.')
-      if (!primary.provider.apiKey && !/localhost|127\.0\.0\.1/.test(primary.provider.baseUrl))
+      if (!primary.provider.apiKey && !isLocalBaseUrl(primary.provider.baseUrl))
         return fail(`مفتاح API غير محفوظ للمزود «${primary.provider.name}».`)
       const fallbackTarget = resolveModel(settings.fallbackModel)
-      const fallback = fallbackTarget && (fallbackTarget.provider.apiKey || /localhost|127\.0\.0\.1/.test(fallbackTarget.provider.baseUrl)) ? fallbackTarget : null
+      const fallback = fallbackTarget && (fallbackTarget.provider.apiKey || isLocalBaseUrl(fallbackTarget.provider.baseUrl)) ? fallbackTarget : null
 
       const allowedSet = kind === 'explore' ? EXPLORE_TOOLS : EXECUTE_TOOLS
       const allSchemas = toSchemas(
@@ -171,7 +172,7 @@ export const subagentTools: Tool[] = [
                     tools: allSchemas,
                     target: t,
                     signal: sig,
-                    maxTokens: Math.min(settings.maxOutputTokens, t.model.maxOutput ?? 32_000),
+                    maxTokens: Math.min(settings.maxOutputTokens, t.model.maxOutput ?? 32_000, Math.floor(t.model.contextWindow * 0.5)),
                     sessionId: sessionKey,
                     idleMs: idleMsForAttempt(attempt),
                     connectMs: LIMITS.llmConnectMs

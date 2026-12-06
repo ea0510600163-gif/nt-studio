@@ -2,6 +2,7 @@ import { safeStorage } from 'electron'
 import type { ModelInfo, ModelRef, ProviderInput, ProviderPublic, Settings } from '@shared/types'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../config'
 import { OPENCODE_GO, catalogFor } from '../../shared/catalogs'
+import { isLocalBaseUrl } from '../../shared/trusted'
 import { mergeModelLists } from '../../shared/modelMeta'
 import { inferModel } from '../../shared/models'
 import { fetchModelList } from '../providers/llm'
@@ -170,7 +171,7 @@ export function resolveModel(ref: ModelRef | null | undefined): ResolvedTarget |
 export function listVisionModel(): ResolvedTarget | null {
   for (const p of listProviders()) {
     const key = getKey(p.id)
-    if (!key && !/localhost|127\.0\.0\.1/.test(p.baseUrl)) continue
+    if (!key && !isLocalBaseUrl(p.baseUrl)) continue
     const m = p.models.find((x) => x.vision)
     if (m) return { provider: { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, apiKey: key, opencode: p.opencode }, model: m }
   }

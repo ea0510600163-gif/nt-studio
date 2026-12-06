@@ -22,7 +22,9 @@ const RTL_LOCALE = /^(ar|he|fa|ur|yi|dv|ps|sd|ug|ckb)\b/i
 const singleInstance = app.requestSingleInstanceLock()
 if (!singleInstance) app.quit()
 
+const startupAt = performance.now()
 let winRef: BrowserWindow | null = null
+let runtimeInitialized = false
 
 const ZOOM_STEP = 0.5
 const ZOOM_MIN = -3
@@ -41,6 +43,16 @@ function applyZoom(intent: number) {
   if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return
   const level = intent === 0 ? 0 : win.webContents.getZoomLevel() + intent * ZOOM_STEP
   win.webContents.setZoomLevel(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, level)))
+}
+
+function initializeRuntime() {
+  try { ensureRoot() } catch (e) { log.error('تعذّر إنشاء مساحة العمل', String(e)) }
+  try { syncOpencodeCatalog() } catch (e) { log.warn('تعذّر تحديث كتالوج OpenCode Go', String(e)) }
+  try { warmSecrets() } catch (e) { log.warn('تعذّر تهيئة المفاتيح', String(e)) }
+  void refreshProviderCatalogs()
+    .then((changed) => { if (changed) send('providers:changed', null) })
+    .catch((e) => log.warn('تعذّر تحديث كتالوجات المزوّدين', String(e)))
+  void ensureFingerprint().catch((e) => log.warn('فشل فحص البيئة', String(e)))
 }
 
 function watchZoomShortcuts(win: BrowserWindow) {
@@ -74,7 +86,13 @@ function createWindow() {
   winRef = win
   preview.attach(win)
   watchZoomShortcuts(win)
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => {
+    win.show()
+    log.info(`startup: main window visible in ${Math.round(performance.now() - startupAt)}ms`)
+    if (runtimeInitialized) return
+    runtimeInitialized = true
+    setTimeout(initializeRuntime, 250)
+  })
   const broadcastMax = (v: boolean) => send('window:state', { maximized: v })
   win.on('maximize', () => broadcastMax(true))
   win.on('unmaximize', () => broadcastMax(false))
@@ -129,14 +147,7 @@ app.whenReady().then(() => {
   }
   registerIpc()
   try { floatingHud.setLanguage(getSettings().language) } catch (e) { log.warn('تعذّر قراءة لغة الواجهة', String(e)) }
-  try { ensureRoot() } catch (e) { log.error('تعذّر إنشاء مساحة العمل', String(e)) }
-  try { syncOpencodeCatalog() } catch (e) { log.warn('تعذّر تحديث كتالوج OpenCode Go', String(e)) }
-  try { warmSecrets() } catch (e) { log.warn('تعذّر تهيئة المفاتيح', String(e)) }
   createWindow()
-  void refreshProviderCatalogs()
-    .then((changed) => { if (changed) send('providers:changed', null) })
-    .catch((e) => log.warn('تعذّر تحديث كتالوجات المزوّدين', String(e)))
-  void ensureFingerprint().catch((e) => log.warn('فشل فحص البيئة', String(e)))
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

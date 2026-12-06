@@ -77,6 +77,7 @@ export default function CodePane() {
   const sessionId = useStore((s) => s.sessionId)
   const project = useStore((s) => s.project)
   const treeRev = useStore((s) => s.treeRev)
+  const tab = useStore((s) => s.tab)
   const selectedFile = useStore((s) => s.selectedFile)
   const [tree, setTree] = useState<FileNode[]>([])
   const [treeErr, setTreeErr] = useState('')
@@ -148,33 +149,39 @@ export default function CodePane() {
     }
   }, [sessionId, expandParents, lang])
 
-  useEffect(() => { void load() }, [load, treeRev])
+  useEffect(() => {
+    if (tab !== 'code') return
+    const timer = setTimeout(() => void load(), 150)
+    return () => clearTimeout(timer)
+  }, [load, treeRev, tab])
 
   useEffect(() => {
-    if (!sel || !sessionId) {
+    if (tab !== 'code' || !sel || !sessionId) {
       setLoading(false)
       return
     }
     let alive = true
     const isNewFile = loadedSelRef.current !== sel
     if (isNewFile) setLoading(true)
-    window.nt.fs.read(sessionId, sel)
-      .then((s) => {
-        if (alive) {
-          loadedSelRef.current = sel
-          setSrc(s)
-          setReadErr('')
-          setLoading(false)
-        }
-      })
-      .catch((e) => {
-        if (alive) {
-          setReadErr(lang === 'ar' ? `تعذّر قراءة الملف: ${errText(e)}` : `Could not read the file: ${errText(e)}`)
-          setLoading(false)
-        }
-      })
-    return () => { alive = false }
-  }, [sel, sessionId, treeRev, req, lang])
+    const timer = setTimeout(() => {
+      window.nt.fs.read(sessionId, sel)
+        .then((s) => {
+          if (alive) {
+            loadedSelRef.current = sel
+            setSrc(s)
+            setReadErr('')
+            setLoading(false)
+          }
+        })
+        .catch((e) => {
+          if (alive) {
+            setReadErr(lang === 'ar' ? `تعذّر قراءة الملف: ${errText(e)}` : `Could not read the file: ${errText(e)}`)
+            setLoading(false)
+          }
+        })
+    }, 100)
+    return () => { alive = false; clearTimeout(timer) }
+  }, [sel, sessionId, treeRev, req, lang, tab])
 
   useEffect(() => {
     let alive = true

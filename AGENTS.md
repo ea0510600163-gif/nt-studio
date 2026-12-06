@@ -44,6 +44,7 @@ NT Studio بيئة عمل مكتبية عامة على Windows، تمنح نمو
 src/shared/              عقود مشتركة بين العمليتين
   types.ts                 Settings، AgentEvent، ChatItem، ComputerState …
   ipc.ts                   EVENT_CHANNELS وواجهة NtApi
+  endpoint.ts              بناء عنوان كل مزوّد وترويسة مصادقته من نوع الواجهة
   models.ts                القدرات الافتراضية والإعدادات الجاهزة
   modelMeta.ts             استخراج القدرات من بيانات المزوّدين
   catalogs.ts              كتالوجات OpenCode Go وCodeCraft

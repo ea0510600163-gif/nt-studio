@@ -26,7 +26,11 @@ export const PRESETS: Preset[] = [
   { name: 'Anthropic', baseUrl: 'https://api.anthropic.com', apiStyle: 'anthropic' },
   { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', apiStyle: 'openai' },
   { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', apiStyle: 'openai' },
-  { name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', apiStyle: 'openai' },
+  { name: 'DeepSeek', baseUrl: 'https://api.deepseek.com', apiStyle: 'openai' },
+  { name: 'DeepSeek (Anthropic)', baseUrl: 'https://api.deepseek.com/anthropic', apiStyle: 'anthropic' },
   { name: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', apiStyle: 'openai' },
-  { name: 'محلي (Ollama)', baseUrl: 'http://localhost:11434/v1', apiStyle: 'openai' }
+  { name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', apiStyle: 'openai' },
+  { name: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', apiStyle: 'openai' },
+  { name: 'محلي (Ollama)', baseUrl: 'http://localhost:11434/v1', apiStyle: 'openai' },
+  { name: 'Ollama Cloud', baseUrl: 'https://ollama.com/v1', apiStyle: 'openai' }
 ]

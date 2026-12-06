@@ -1,6 +1,7 @@
 import { clip } from '../util/index'
 import { isAppPort } from '../ports'
 import { preview } from '../preview/index'
+import { isLocalUrl } from '../../shared/trusted'
 import { normalizeWebTarget } from '../util/webUrl'
 import { Tool, fail, ok, schema } from './types'
 
@@ -27,6 +28,41 @@ function htmlToText(html: string): string {
 
 interface Hit { title: string; url: string; snippet: string }
 
+async function readCapped(res: Response, max: number): Promise<string> {
+  if (!res.body) return ''
+  const reader = res.body.getReader()
+  const dec = new TextDecoder()
+  let out = ''
+  try {
+    while (out.length < max) {
+      const { done, value } = await reader.read()
+      if (done) break
+      out += dec.decode(value, { stream: true })
+    }
+  } finally {
+    try { await reader.cancel() } catch {}
+  }
+  return out.slice(0, max)
+}
+
+const SEARCH_HTML_MAX = 1_500_000
+const FETCH_HOPS = 5
+
+async function fetchPublic(rawUrl: string, headers: Record<string, string>, signal: AbortSignal): Promise<Response> {
+  let current = rawUrl
+  for (let hop = 0; hop < FETCH_HOPS; hop++) {
+    const res = await fetch(current, { headers, redirect: 'manual', signal })
+    if (res.status < 300 || res.status >= 400) return res
+    const loc = res.headers.get('location')
+    try { await res.body?.cancel() } catch {}
+    if (!loc) return res
+    const next = new URL(loc, current).href
+    if (isLocalUrl(next)) throw new Error(`أعاد ${current} تحويلاً إلى عنوان محلي (${next}) — القراءة مرفوضة لحماية خدمات هذا الجهاز`)
+    current = next
+  }
+  throw new Error(`تجاوز الرابط الحد الأقصى لسلسلة التحويلات (${FETCH_HOPS})`)
+}
+
 async function ddg(q: string, signal: AbortSignal): Promise<Hit[]> {
   const res = await fetch('https://html.duckduckgo.com/html/', {
     method: 'POST',
@@ -34,7 +70,7 @@ async function ddg(q: string, signal: AbortSignal): Promise<Hit[]> {
     body: new URLSearchParams({ q }).toString(),
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)])
   })
-  const html = await res.text()
+  const html = await readCapped(res, SEARCH_HTML_MAX)
   const hits: Hit[] = []
   const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>)?/g
   let m: RegExpExecArray | null
@@ -50,7 +86,7 @@ async function ddg(q: string, signal: AbortSignal): Promise<Hit[]> {
 
 async function bing(q: string, signal: AbortSignal): Promise<Hit[]> {
   const res = await fetch('https://www.bing.com/search?q=' + encodeURIComponent(q), { headers: { 'user-agent': UA }, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) })
-  const html = await res.text()
+  const html = await readCapped(res, SEARCH_HTML_MAX)
   const hits: Hit[] = []
   const re = /<li class="b_algo"[\s\S]*?<h2[^>]*><a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<p[^>]*>([\s\S]*?)<\/p>)?[\s\S]*?<\/li>/g
   let m: RegExpExecArray | null
@@ -82,14 +118,18 @@ export const webTools: Tool[] = [
     description: 'Fetch a URL and return its readable text/markdown or JSON content.',
     schema: schema({ url: { type: 'string', description: 'HTTP/HTTPS URL to fetch' }, max_chars: { type: 'number', description: 'Max characters to return (default 40000, max 80000)' } }, ['url']),
     async run(i, ctx) {
+      const rawUrl = String(i.url).trim()
+      if (isLocalUrl(rawUrl))
+        return fail(`هذا الرابط محلي (${rawUrl}) — web_fetch يقرأ الويب العام فقط. لصفحة تعمل على هذا الجهاز استخدم preview_open ثم browser_snapshot، ولمحتوى ملف محلي استخدم read_file.`)
       try {
-        const res = await fetch(String(i.url), { headers: { 'user-agent': UA, accept: 'text/html,application/json,text/plain,*/*' }, redirect: 'follow', signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(20000)]) })
+        const res = await fetchPublic(rawUrl, { 'user-agent': UA, accept: 'text/html,application/json,text/plain,*/*' }, AbortSignal.any([ctx.signal, AbortSignal.timeout(25000)]))
         const ct = res.headers.get('content-type') ?? ''
         if (!res.ok) return fail(`فشل الجلب: الخادم رد HTTP ${res.status} (${res.statusText}) للرابط ${i.url}. تحقق من الرابط، أو جرّب web_search للوصول لصفحة بديلة.`)
         if (/image|video|audio|zip|octet/.test(ct)) return fail(`نوع محتوى غير نصي: ${ct}`)
-        const raw = await res.text()
+        const maxChars = Math.min(Number(i.max_chars) || 40000, 80000)
+        const raw = await readCapped(res, Math.min(maxChars * 6, 480_000))
         const text = /html/.test(ct) ? htmlToText(raw) : raw
-        return ok(clip(text, Math.min(Number(i.max_chars) || 40000, 80000), 0.8))
+        return ok(clip(text, maxChars, 0.8))
       } catch (e) {
         return fail(`تعذّر جلب ${i.url} (${(e as Error).message}). تحقق من الاتصال والإملاء ثم أعد المحاولة، أو استخدم web_search.`)
       }

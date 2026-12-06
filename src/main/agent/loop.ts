@@ -2,6 +2,7 @@ import type { AgentEvent, BudgetStopReason, ImageAttachment, ModelInfo, ModelRef
 import { compactAtThreshold, FALLBACK_ATTEMPTS, IDLE_MS_PATIENT, LIMITS, PRIMARY_ATTEMPTS, SUMMARIZER_ATTEMPTS, idleMsForAttempt } from '../config'
 import { send } from '../bus'
 import { log, redact } from '../logger'
+import { isLocalBaseUrl } from '../../shared/trusted'
 import { callLlm } from '../providers/llm'
 import { withRetry } from '../providers/retry'
 import { Block, LlmError, LlmResult, Msg, ToolSchema } from '../providers/types'
@@ -49,6 +50,7 @@ function lastAssistantText(s: Session): string {
 }
 
 const SYNTHETIC_TOOL = '__invalid_call'
+const TRUNCATION_STALL_LIMIT = 5
 
 function makeCtx(s: Session, signal: AbortSignal, vision: boolean, model: () => ModelInfo): ToolContext {
   return {
@@ -107,12 +109,11 @@ function clipInput(v: unknown, max = 1200, depth = 0): unknown {
 
 async function runOne(s: Session, use: Extract<Block, { type: 'tool_use' }>, ctx: ToolContext): Promise<ToolResult> {
   const tool = getTool(use.name)
-  const allowed = ALL_TOOLS
   const started = Date.now()
   emit({ t: 'tool_start', sessionId: s.id, callId: use.id, name: use.name, input: clipInput(use.input) })
   let res: ToolResult
   if (use.name === SYNTHETIC_TOOL) res = { content: `استدعاء أداة غير صالح: ${use.input?.__parse_error ?? ''}\nصيغة JSON الصحيحة مطلوبة لتنفيذ أي أداة.`, isError: true }
-  else if (!tool || !allowed.includes(tool)) res = { content: `الأداة "${use.name}" غير متاحة. المتاح: ${allowed.map((t) => t.name).join(', ')}`, isError: true }
+  else if (!tool) res = { content: `الأداة "${use.name}" غير متاحة. المتاح: ${ALL_TOOLS.map((t) => t.name).join(', ')}`, isError: true }
   else res = await executeTool(tool, use.input, ctx, use.id)
   res = { ...res, content: redact(clip(res.content, LIMITS.toolOutputChars)) }
   const ms = Date.now() - started
@@ -183,9 +184,9 @@ function sameTarget(a: ResolvedTarget, b: ResolvedTarget): boolean {
 async function llmTurn(s: Session, a: Active, system: string, schemas: ToolSchema[], signal: AbortSignal) {
   emit({ t: 'text_reset', sessionId: s.id })
   emit({ t: 'thinking_reset', sessionId: s.id })
-  const modelCap = a.current.model.maxOutput ?? 64_000
-  const maxTokens = Math.max(1024, Math.min(getSettings().maxOutputTokens, modelCap, Math.floor(a.current.model.contextWindow * 0.5)))
   const attemptWith = (t: ResolvedTarget, maxAttempts?: number) => {
+    const modelCap = t.model.maxOutput ?? 64_000
+    const maxTokens = Math.max(1024, Math.min(getSettings().maxOutputTokens, modelCap, Math.floor(t.model.contextWindow * 0.5)))
     return withRetry(
       async (attempt) => {
         const idleMs = idleMsForAttempt(attempt)
@@ -258,7 +259,7 @@ async function llmTurn(s: Session, a: Active, system: string, schemas: ToolSchem
     return await attemptWith(a.current, PRIMARY_ATTEMPTS)
   } catch (e) {
     if (isAbort(e) || !(e instanceof LlmError)) throw e
-    const retryableFail = e.retryable || e.status === 404
+    const retryableFail = e.retryable || e.status === 404 || e.kind === 'auth'
     if (e.kind !== 'context' && retryableFail && a.fallback && !sameTarget(a.current, a.fallback)) {
       a.current = a.fallback
       a.sessionId = opencodeSessionKey(a.current.provider.id, s.projectId)
@@ -370,7 +371,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
     emit({ t: 'run_end', sessionId: s.id, reason: 'error' })
     return
   }
-  if (!primary.provider.apiKey && !/localhost|127\.0\.0\.1/.test(primary.provider.baseUrl)) {
+  if (!primary.provider.apiKey && !isLocalBaseUrl(primary.provider.baseUrl)) {
     emit({ t: 'notice', sessionId: s.id, level: 'error', text: `مفتاح API غير محفوظ للمزود «${primary.provider.name}».` })
     emit({ t: 'run_end', sessionId: s.id, reason: 'error' })
     return
@@ -378,12 +379,12 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
   s.model = { providerId: primary.provider.id, modelId: primary.model.id }
   const sessionKey = opencodeSessionKey(primary.provider.id, s.projectId)
   const fallbackTarget = resolveModel(settings.fallbackModel)
-  const fallback = fallbackTarget && (fallbackTarget.provider.apiKey || /localhost|127\.0\.0\.1/.test(fallbackTarget.provider.baseUrl)) ? fallbackTarget : null
+  const fallback = fallbackTarget && (fallbackTarget.provider.apiKey || isLocalBaseUrl(fallbackTarget.provider.baseUrl)) ? fallbackTarget : null
   const active: Active = { fallback, current: primary, sessionId: sessionKey }
   log.info(`run start: ${active.current.provider.name}/${active.current.model.id} رسائل=${s.messages.length} مشروع=${s.projectId ?? 'لا'} session=${sessionKey}`)
   const images = (opts.images ?? []).filter((im) => im.mediaType.startsWith('image/') && im.data)
   if (images.length && !active.current.model.vision) {
-    const visionFallback = active.fallback?.model.vision && (active.fallback.provider.apiKey || /localhost|127\.0\.0\.1/.test(active.fallback.provider.baseUrl)) ? active.fallback : null
+    const visionFallback = active.fallback?.model.vision && (active.fallback.provider.apiKey || isLocalBaseUrl(active.fallback.provider.baseUrl)) ? active.fallback : null
     const visionPrimary = listVisionModel()
     const visionTarget = visionFallback ?? visionPrimary
     if (visionTarget && !sameTarget(active.current, visionTarget)) {
@@ -448,6 +449,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
   let reason: RunEndReason = 'done'
   let emptyRetries = 0
   let truncations = 0
+  let truncStalls = 0
   const toolSchemas = toSchemas(ALL_TOOLS)
   const toolsChars = JSON.stringify(toolSchemas).length
 
@@ -485,7 +487,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
       let trimmed = dropStaleImages(s.messages)
       trimmed = shrinkOld(s.messages) || trimmed
       let tokens = estimateTokens(system, s.messages, toolsChars)
-      const win = active.current.model.contextWindow
+      let win = active.current.model.contextWindow
       emit({ t: 'usage', sessionId: s.id, contextTokens: tokens, contextWindow: win, step, cost: s.cost })
       const compactAt = win * (compactAtThreshold(win, settings.compactAtPercent) / 100)
       if (tokens > compactAt) {
@@ -525,6 +527,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
       }
       emit({ t: 'assistant_done', sessionId: s.id })
       tokens = result.usage.input || tokens
+      win = active.current.model.contextWindow
       emit({ t: 'usage', sessionId: s.id, contextTokens: tokens, contextWindow: win, step, cost: s.cost })
 
       const broken = uses.filter((u) => (u.input as { __parse_error?: string } | undefined)?.__parse_error)
@@ -535,13 +538,18 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
           sessionId: s.id,
           level: 'warn',
           text:
-            `قُطع رد النموذج عند حد الإخراج (${getSettings().maxOutputTokens} رمز)` +
+            'قُطع رد النموذج عند حد الإخراج قبل اكتماله' +
             (broken.length ? ` قبل اكتمال استدعاء «${broken[0].name}» — فلم يُنفَّذ.` : '.')
         })
       }
 
       if (!uses.length && !text) {
         if (result.truncated) {
+          if (++truncStalls >= TRUNCATION_STALL_LIMIT)
+            throw new LlmError(
+              `تكرر قطع رد النموذج عند حد الإخراج (${truncations} مرات) دون إتمام أي استدعاء. ` +
+                `ارفع «أقصى tokens للرد» من إعدادات «البيئة والحدود»، أو قسّم الطلب على خطوات أصغر، أو اختر نموذجًا بسعة إخراج أكبر ثم أعد المحاولة.`
+            )
           persistPush(s, [{ role: 'user', origin: 'system', content: [{ type: 'text', text: truncationAdvice(truncations) }] }])
           continue
         }
@@ -665,21 +673,22 @@ async function compactNow(s: Session, a: Active, signal: AbortSignal, keep = 10)
 
 function repairDangling(s: Session) {
   const stubs: Block[] = []
-  for (let i = s.messages.length - 1; i >= 0; i--) {
-    const m = s.messages[i]
+  const answered = new Set<string>()
+  for (const m of s.messages)
+    for (const b of m.content)
+      if (b.type === 'tool_result') answered.add(b.tool_use_id)
+  for (const m of s.messages) {
     if (m.role !== 'assistant') continue
-    const uses = m.content.filter((b) => b.type === 'tool_use') as Extract<Block, { type: 'tool_use' }>[]
-    if (!uses.length) continue
-    const satisfied = (id: string) =>
-      s.messages.slice(i + 1).some((later) => later.content.some((b) => b.type === 'tool_result' && b.tool_use_id === id))
-    const dangling = uses.filter((u) => !satisfied(u.id))
-    for (const u of dangling)
+    for (const b of m.content) {
+      if (b.type !== 'tool_use' || answered.has(b.id)) continue
+      answered.add(b.id)
       stubs.push({
         type: 'tool_result',
-        tool_use_id: u.id,
+        tool_use_id: b.id,
         content: 'انقطع التنفيذ قبل اكتمال هذه الأداة (إغلاق أو إيقاف)؛ الحالة الفعلية غير مؤكدة.',
         is_error: true
       })
+    }
   }
   if (stubs.length) persistPush(s, [{ role: 'user', origin: 'tool', content: stubs }])
 }
