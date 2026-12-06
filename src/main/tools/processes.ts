@@ -67,6 +67,7 @@ class ProcessManager {
       p.exitCode = code ?? -1
       push(`\r\n\x1b[90m[انتهت العملية برمز ${p.exitCode}]\x1b[0m\r\n`)
       plan.cleanup?.()
+      this.pruneFinished()
       this.broadcast()
     }
     const env = { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', npm_config_yes: 'true' } as Record<string, string>
@@ -128,6 +129,14 @@ class ProcessManager {
     const text = p.buf.slice(avail - take)
     if (mark) p.readPos = p.total
     return stripAnsi(text) + (unread > avail ? '\n[... أُسقطت مخرجات قديمة لتجاوز سعة التخزين ...]' : '')
+  }
+
+  private pruneFinished(limit = 60) {
+    if (this.procs.size <= limit) return
+    for (const [id, p] of this.procs) {
+      if (this.procs.size <= limit) break
+      if (!p.running) this.procs.delete(id)
+    }
   }
 
   stop(id: string) {

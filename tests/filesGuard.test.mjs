@@ -215,6 +215,19 @@ test('grep يبحث في مجلد خارج مساحة العمل بنجاح', as
   }
 })
 
+test('edit_file يرفض ملفاً يتجاوز سقف الحجم بدل قراءته كاملاً في الذاكرة', async () => {
+  const ws = workspace()
+  try {
+    const big = join(ws.ctx.cwd(), 'big.txt')
+    writeFileSync(big, Buffer.alloc(24 * 1024 * 1024 + 1, 97))
+    const r = await tool('edit_file').run({ path: big, old_str: 'a', new_str: 'b' }, ws.ctx)
+    assert.equal(r.isError, true)
+    assert.match(r.content, /كبير جداً/)
+  } finally {
+    ws.cleanup()
+  }
+})
+
 test('read_file على ملف غير موجود يُرجع «غير موجود» ولا يرمي', async () => {
   const ws = workspace()
   try {

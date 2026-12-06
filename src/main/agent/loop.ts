@@ -12,7 +12,7 @@ import { ALL_TOOLS, getTool, toSchemas } from '../tools/registry'
 import type { ToolContext, ToolResult } from '../tools/types'
 import { abortError, clip, errMsg, isAbort, uid } from '../util/index'
 import { checkpoint, logToolCallTrimmed, touchProject } from '../workspace/projects'
-import { buildCompacted, dropStaleImages, estimateTokens, persistable, shrinkOld } from './context'
+import { buildCompacted, contextTokensOf, dropStaleImages, estimateTokens, persistable, shrinkOld } from './context'
 import { LoopGuard, normalizeTarget } from './loopGuard'
 import { actionsDigest, agentMemorySection, createAgentMemory, recordAction, recordAgentFile, setAgentGoal } from './agentMemory'
 import { longTermSection, recordTaskOutcome } from './agentNotes'
@@ -331,7 +331,7 @@ function truncationAdvice(times: number): string {
     'حد الإخراج ينطبق على كل استدعاء على حدة. الإمكانات المتاحة في الأدوات: كتابة الملف الأساسي بحجم صغير، ' +
     'ثم الإضافة على دفعات عبر write_file مع append=true، أو توزيع المحتوى على أكثر من ملف أو وحدة واستيرادها.'
   return times >= 3
-    ? `${base} (تكرر القطع ${times} مرات متتالية، وحجم كل استدعاء يحتاج إلى النصف على الأقل.)`
+    ? `${base} (تكرر القطع ${times} مرات في هذه الجولة، وحجم كل استدعاء يحتاج إلى النصف على الأقل.)`
     : base
 }
 
@@ -526,7 +526,8 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
         desktopController.setThought(text)
       }
       emit({ t: 'assistant_done', sessionId: s.id })
-      tokens = result.usage.input || tokens
+      const reported = contextTokensOf(result.usage)
+      if (reported > 0) tokens = reported
       win = active.current.model.contextWindow
       emit({ t: 'usage', sessionId: s.id, contextTokens: tokens, contextWindow: win, step, cost: s.cost })
 
@@ -550,13 +551,14 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
               `تكرر قطع رد النموذج عند حد الإخراج (${truncations} مرات) دون إتمام أي استدعاء. ` +
                 `ارفع «أقصى tokens للرد» من إعدادات «البيئة والحدود»، أو قسّم الطلب على خطوات أصغر، أو اختر نموذجًا بسعة إخراج أكبر ثم أعد المحاولة.`
             )
-          persistPush(s, [{ role: 'user', origin: 'system', content: [{ type: 'text', text: truncationAdvice(truncations) }] }])
+          persistPush(s, [{ role: 'user', origin: 'system', content: [{ type: 'text', text: truncationAdvice(truncStalls) }] }])
           continue
         }
         if (++emptyRetries > 2) throw new LlmError('أعاد النموذج ردوداً فارغة متكررة. جرّب نموذجاً آخر.')
         persistPush(s, [{ role: 'user', origin: 'system', content: [{ type: 'text', text: 'الرد السابق كان فارغاً؛ لا تغييرات جديدة في الحالة.' }] }])
         continue
       }
+      truncStalls = 0
       emptyRetries = 0
 
       if (!uses.length) {

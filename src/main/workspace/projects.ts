@@ -155,20 +155,34 @@ export async function removeWorktree(projectDir: string, wtDir: string): Promise
   return r.code === 0 ? { code: 0, text: `✓ أُزيل worktree: ${wtDir}` } : gitFailure('فشل', r)
 }
 
+async function backupWorkingTree(dir: string, sh: boolean): Promise<{ branch: string } | { error: GitOutcome }> {
+  const add = await exec('git', ['add', '-A'], { cwd: dir, shell: sh })
+  if (add.code !== 0) return { error: gitFailure('تعذّر تجهيز نسخة الأمان قبل التراجع', add) }
+  const tree = await exec('git', ['write-tree'], { cwd: dir, shell: sh })
+  if (tree.code !== 0) return { error: gitFailure('تعذّر تجهيز نسخة الأمان قبل التراجع', tree) }
+  const branch = `nt-backup-${Date.now().toString(36)}`
+  const commit = await exec('git', [...GIT_ID, 'commit-tree', tree.stdout.trim(), '-p', 'HEAD', '-m', `NT Studio backup before undo: ${branch}`], { cwd: dir, shell: sh })
+  if (commit.code !== 0) return { error: gitFailure('تعذّر إنشاء نسخة الأمان قبل التراجع', commit) }
+  const br = await exec('git', ['branch', branch, commit.stdout.trim()], { cwd: dir, shell: sh })
+  if (br.code !== 0) return { error: gitFailure('تعذّر تثبيت نسخة الأمان قبل التراجع', br) }
+  return { branch }
+}
+
 export async function undoLast(dir: string): Promise<GitOutcome> {
   const sh = process.platform === 'win32'
   if (!existsSync(join(dir, '.git'))) return { code: 1, text: 'لا يوجد Git في هذا المشروع.' }
+  const head = await exec('git', ['rev-parse', '--verify', 'HEAD'], { cwd: dir, shell: sh })
+  if (head.code !== 0) return { code: 1, text: 'لا توجد نقطة استرجاع بعد (المستودع بلا أي commit).' }
   const st = await exec('git', ['status', '--porcelain'], { cwd: dir, shell: sh })
   if (st.code !== 0) return gitFailure('تعذّر قراءة الحالة', st)
   if (st.stdout.trim()) {
-    const backup = `nt-backup-${Date.now().toString(36)}`
-    const bb = await exec('git', ['branch', backup], { cwd: dir, shell: sh })
-    if (bb.code !== 0) return gitFailure('تعذّر إنشاء نسخة أمان قبل التراجع', bb)
+    const backup = await backupWorkingTree(dir, sh)
+    if ('error' in backup) return backup.error
     const reset = await exec('git', ['reset', '--hard', 'HEAD'], { cwd: dir, shell: sh })
     if (reset.code !== 0) return gitFailure('تعذّر الرجوع إلى نقطة الاسترجاع', reset)
     const clean = await exec('git', ['clean', '-fd', '-e', '.agent'], { cwd: dir, shell: sh })
     if (clean.code !== 0) return gitFailure('تعذّر تنظيف الملفات غير المتتبعة', clean)
-    return { code: 0, text: `أُعيد المشروع إلى آخر نقطة استرجاع. (نسخة أمان: ${backup})` }
+    return { code: 0, text: `أُعيد المشروع إلى آخر نقطة استرجاع. (نسخة أمان كاملة: ${backup.branch})` }
   }
   const cnt = await exec('git', ['rev-list', '--count', 'HEAD'], { cwd: dir, shell: sh })
   if (cnt.code !== 0) return gitFailure('تعذّر عدّ النقاط', cnt)

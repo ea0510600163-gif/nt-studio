@@ -13,6 +13,7 @@ const changed = () => {
   send('fs:changed', Date.now())
 }
 const MAX_READ_BYTES = 16_000_000
+const MAX_EDIT_BYTES = 24 * 1024 * 1024
 const DIFF_READ_LIMIT = 200_000
 
 const IMAGE_MIME: Record<string, string> = {
@@ -300,6 +301,10 @@ export const fileTools: Tool[] = [
     async run(i, ctx) {
       const p = resolvePath(ctx.cwd(), String(i.path))
       if (!existsSync(p)) return fail(`الملف غير موجود: ${p}`)
+      const st = statSync(p)
+      if (!st.isFile()) return fail(`ليس ملفاً: ${p}`)
+      if (st.size > MAX_EDIT_BYTES)
+        return fail(`الملف كبير جداً للتعديل (${(st.size / 1048576).toFixed(1)}MB > ${MAX_EDIT_BYTES / 1048576}MB). استخدم أوامر PowerShell دقيقة على مقاطع منه أو قسّمه أولاً.`)
       let src = readFileSync(p, 'utf8')
       const before = src
       const eol = src.includes('\r\n') ? '\r\n' : '\n'

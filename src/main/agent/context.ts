@@ -1,6 +1,10 @@
-import type { Block, Msg, MsgOrigin } from '../providers/types'
+import type { Block, LlmUsage, Msg, MsgOrigin } from '../providers/types'
 
 const COMPACTION_HEADER = '[ملخص تلقائي لما سبق — ضُغط السياق]'
+
+export function contextTokensOf(usage: LlmUsage): number {
+  return Math.max(0, usage.input || 0) + Math.max(0, usage.cachedRead || 0) + Math.max(0, usage.cacheWrite || 0)
+}
 
 export function estimateTokens(system: string, msgs: Msg[], toolsChars = 0): number {
   let chars = system.length + toolsChars

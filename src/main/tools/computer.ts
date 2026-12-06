@@ -357,6 +357,8 @@ export const computerTools: Tool[] = [
       ['plan', 'done']
     ),
     async run(i, ctx) {
+      const conflict = desktopController.controlConflict(ctx.sessionId)
+      if (conflict) return fail(conflict)
       const rawPlan: string[] = Array.isArray(i.plan) ? i.plan.map((s: unknown) => String(s).trim()).filter(Boolean) : []
       const rawDone: number[] = Array.isArray(i.done)
         ? i.done.map((n: unknown) => Number(n)).filter((n: number) => !isNaN(n))

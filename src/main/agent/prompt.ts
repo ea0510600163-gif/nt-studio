@@ -65,6 +65,7 @@ Workspace root: ${i.settings.workspaceRoot}
 ${projectLine}
 Display coordinate system: the physical screen is ${physical.w}x${physical.h} pixels. The screenshot is ${logical.w}x${logical.h} pixels, the physical screen scaled uniformly to that size (identical when the two sizes match). All x, y coordinates in the \`computer\` tool refer to the screenshot: x from 0 to ${logical.w}, y from 0 to ${logical.h}, and the tool maps them to the physical screen. A red/cyan crosshair marks the live cursor position and 100px ruler ticks mark the top/left edges of the image.
 Model capabilities: tools=${i.model.tools ? 'native' : 'text-protocol'}, vision=${i.model.vision ? 'yes' : 'no'}, context=${i.model.contextWindow} tokens`)
+    if (i.plan.length) parts.push(`# CURRENT PLAN\n${i.plan.map((t) => `[${t.status}] ${t.text}`).join('\n')}`)
     const g = readGlobalMemory().prefs
     if (Object.keys(g).length) {
       parts.push(`# USER PREFERENCES\n${Object.entries(g).map(([k, v]) => `- ${k}: ${v}`).join('\n')}`)
