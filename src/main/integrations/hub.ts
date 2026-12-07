@@ -26,6 +26,15 @@ import {
 } from './auth'
 import { McpClient, McpError, httpTransport, stdioTransport, type McpTool, type McpTransport } from './mcp'
 import { clearPlatformTools, integrationToolEntry, setPlatformTools } from './toolIndex'
+import {
+  authorizeUrl,
+  exchangeCode,
+  makeSession,
+  refreshCredential,
+  revokeCredential,
+  type OAuthSession,
+  type StoredCredential
+} from './genericAuth'
 
 const GITHUB_MCP_URL = 'https://api.githubcopilot.com/mcp/'
 const GITHUB_TOOLSETS = 'context,repos,pull_requests,users'
@@ -39,6 +48,8 @@ interface Runtime {
   detail: string | null
   pending: { userCode: string; verificationUri: string } | null
   needsToken: boolean
+  needsClient: boolean
+  session: OAuthSession | null
   connectedAt: number | null
   tools: McpTool[]
   ops: IntegrationOperation[]
@@ -51,7 +62,7 @@ const runtimes = new Map<IntegrationId, Runtime>()
 function rt(id: IntegrationId): Runtime {
   let r = runtimes.get(id)
   if (!r) {
-    r = { status: 'disconnected', account: null, detail: null, pending: null, needsToken: false, connectedAt: null, tools: [], ops: [], client: null, flow: null }
+    r = { status: 'disconnected', account: null, detail: null, pending: null, needsToken: false, needsClient: false, session: null, connectedAt: null, tools: [], ops: [], client: null, flow: null }
     runtimes.set(id, r)
   }
   return r
@@ -74,6 +85,9 @@ function snapshot(id: IntegrationId): IntegrationState {
     detail: r.detail,
     pending: r.pending,
     needsToken: r.needsToken,
+    needsClient: r.needsClient,
+    authKind: PLATFORMS[id].authKind,
+    url: PLATFORMS[id].url,
     connectedAt: r.connectedAt,
     tools: r.tools.map((tool) => {
       const facts = factsOf(tool)
@@ -113,7 +127,9 @@ function publishTools(id: IntegrationId, tools: McpTool[]): void {
 function transportFor(id: IntegrationId, token: string): McpTransport {
   if (id === 'github') return httpTransport(GITHUB_MCP_URL, { authorization: `Bearer ${token}`, 'x-mcp-toolsets': GITHUB_TOOLSETS })
   if (id === 'supabase') return httpTransport(SUPABASE_MCP_URL, { authorization: `Bearer ${token}` })
-  return stdioTransport(process.execPath, [gumroadServerPath()], { ELECTRON_RUN_AS_NODE: '1', GUMROAD_ACCESS_TOKEN: token })
+  if (id === 'gumroad') return stdioTransport(process.execPath, [gumroadServerPath()], { ELECTRON_RUN_AS_NODE: '1', GUMROAD_ACCESS_TOKEN: token })
+  const headers = token ? { authorization: `Bearer ${token}` } : {}
+  return httpTransport(PLATFORMS[id].url, headers)
 }
 
 async function accountFor(id: IntegrationId, token: string): Promise<string | null> {
@@ -187,7 +203,83 @@ async function supabaseToken(force = false): Promise<string | null> {
 }
 
 async function tokenFor(id: IntegrationId): Promise<string | null> {
-  return id === 'supabase' ? supabaseToken() : readSecret(`int:${id}`)
+  if (id === 'supabase') return supabaseToken()
+  if (PLATFORMS[id].authKind === 'oauth-dcr' || PLATFORMS[id].authKind === 'oauth-manual') {
+    const raw = readSecret(`int:${id}`)
+    if (!raw) return null
+    try {
+      const cred = JSON.parse(raw) as StoredCredential
+      return cred.accessToken ?? null
+    } catch {
+      return readSecret(`int:${id}`)
+    }
+  }
+  return readSecret(`int:${id}`)
+}
+
+function credentialFor(id: IntegrationId): StoredCredential | null {
+  const raw = readSecret(`int:${id}`)
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as StoredCredential
+    if (typeof parsed.accessToken === 'string') return parsed
+  } catch {}
+  return null
+}
+
+async function freshCredential(id: IntegrationId, force = false): Promise<StoredCredential | null> {
+  const cred = credentialFor(id)
+  if (!cred) return null
+  if (!force && cred.expiresAt && cred.expiresAt > Date.now() + 60_000) return cred
+  if (!cred.refreshToken || !cred.clientId) return cred
+  try {
+    const r = rt(id)
+    const session: OAuthSession = r.session ?? {
+      clientId: cred.clientId,
+      clientSecret: cred.clientSecret,
+      redirectUri: '',
+      state: '',
+      verifier: '',
+      challenge: '',
+      server: { authorizationEndpoint: '', tokenEndpoint: '', pkce: ['S256'] },
+      scope: PLATFORMS[id].scopes,
+      resource: cred.resource
+    }
+    const next = await refreshCredential(session, cred.refreshToken)
+    saveSecret(`int:${id}`, JSON.stringify(next))
+    return next
+  } catch (e) {
+    log.warn(`تعذّر تحديث تفويض ${id}`, errMsg(e))
+    return null
+  }
+}
+
+async function startGeneric(id: IntegrationId, flow: AbortController, manual?: { clientId?: string; clientSecret?: string }): Promise<void> {
+  const kind = PLATFORMS[id].authKind
+  const existing = await freshCredential(id)
+  if (existing && (await establish(id, existing.accessToken))) return
+  if (kind === 'none') {
+    await establish(id, '')
+    return
+  }
+  if (kind === 'api-key') {
+    const r = rt(id)
+    r.needsToken = true
+    r.detail = PLATFORMS[id].authDetail[globalThis.navigator?.language?.startsWith('ar') ? 'ar' : 'en']
+    broadcast()
+    const opened = await openExternalUrl(PLATFORMS[id].keyUrl ?? PLATFORMS[id].docsUrl ?? PLATFORMS[id].url)
+    if (opened) throw new Error(opened)
+    return
+  }
+  const session = await makeSession(id, manual, flow.signal)
+  const r = rt(id)
+  r.session = session
+  const codePromise = waitForAuthCode(Number(new URL(session.redirectUri).port), session.state, flow.signal)
+  const opened = await openExternalUrl(await authorizeUrl(session))
+  if (opened) throw new Error(opened)
+  const cred = await exchangeCode(session, await codePromise, flow.signal)
+  saveSecret(`int:${id}`, JSON.stringify(cred))
+  await establish(id, cred.accessToken)
 }
 
 function begin(id: IntegrationId): AbortController {
@@ -199,6 +291,8 @@ function begin(id: IntegrationId): AbortController {
   r.detail = null
   r.pending = null
   r.needsToken = false
+  r.needsClient = false
+  r.session = null
   broadcast()
   return flow
 }

@@ -75,8 +75,15 @@ export interface Settings {
   agentPrompt?: string
 }
 
-export type IntegrationId = 'github' | 'supabase' | 'gumroad'
+export type IntegrationId =
+  | 'github' | 'supabase' | 'gumroad'
+  | 'gumroad_mcp' | 'shopify' | 'stripe' | 'supermetrics' | 'adspirer_ads' | 'adspirer_analytics'
+  | 'metricool' | 'windsor_social' | 'polar_analytics' | 'gmail' | 'google_calendar' | 'google_drive'
+  | 'moda' | 'figma' | 'wonder' | 'we_inc' | 'higgsfield' | 'notion' | 'slack' | 'evernote'
+  | 'meistertask' | 'read_ai' | 'supersei_crm' | 'nutshell_crm' | 'mychatbot' | 'codewords'
+  | 'exa' | 'cloudflare' | 'huggingface' | 'fiverr'
 export type IntegrationStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
+export type ConnectorAuth = 'oauth-dcr' | 'oauth-manual' | 'api-key' | 'none'
 
 export interface Localized {
   ar: string
@@ -108,6 +115,9 @@ export interface IntegrationState {
   detail: string | null
   pending: { userCode: string; verificationUri: string } | null
   needsToken: boolean
+  needsClient: boolean
+  authKind: ConnectorAuth
+  url: string
   tools: IntegrationToolInfo[]
   operations: IntegrationOperation[]
   connectedAt: number | null

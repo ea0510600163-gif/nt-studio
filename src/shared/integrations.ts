@@ -1,70 +1,15 @@
 import type { IntegrationApproval, IntegrationId, Localized } from './types'
+import { CONNECTORS, CONNECTOR_BY_ID, CATEGORIES, type ConnectorInfo } from './connectors'
 
-export interface PlatformInfo {
-  id: IntegrationId
-  name: Localized
-  tagline: Localized
-  description: Localized
-  capabilities: Localized[]
-  auth: Localized
-  accent: string
-}
+export interface PlatformInfo extends ConnectorInfo {}
 
-export const PLATFORM_IDS: IntegrationId[] = ['github', 'supabase', 'gumroad']
+export const PLATFORM_IDS: IntegrationId[] = CONNECTORS.map((c) => c.id)
 
-export const PLATFORMS: Record<IntegrationId, PlatformInfo> = {
-  github: {
-    id: 'github',
-    name: { ar: 'GitHub', en: 'GitHub' },
-    tagline: { ar: 'المستودعات، الملفات، الفروع وطلبات السحب', en: 'Repositories, files, branches and pull requests' },
-    description: {
-      ar: 'يقرأ المستودعات وملفاتها وفروعها، وينشئ طلبات السحب ويراجعها ويدمجها على حسابك في GitHub.',
-      en: 'Reads repositories, their files and branches, and creates, reviews and merges pull requests on your GitHub account.'
-    },
-    capabilities: [
-      { ar: 'المستودعات', en: 'Repositories' },
-      { ar: 'الملفات', en: 'Files' },
-      { ar: 'الفروع', en: 'Branches' },
-      { ar: 'طلبات السحب', en: 'Pull requests' }
-    ],
-    auth: { ar: 'تسجيل دخول رسمي عبر متصفحك بصلاحية المستودعات', en: 'Official sign-in through your browser with repository access' },
-    accent: '#e6edf3'
-  },
-  supabase: {
-    id: 'supabase',
-    name: { ar: 'Supabase', en: 'Supabase' },
-    tagline: { ar: 'المشاريع، قواعد البيانات، الجداول واستعلامات SQL', en: 'Projects, databases, tables and SQL queries' },
-    description: {
-      ar: 'يستعرض مشاريعك وجداولها، وينفّذ استعلامات SQL ويطبّق الترحيلات على قواعد بياناتك في Supabase.',
-      en: 'Lists your projects and their tables, and runs SQL queries and migrations against your Supabase databases.'
-    },
-    capabilities: [
-      { ar: 'المشاريع', en: 'Projects' },
-      { ar: 'قواعد البيانات', en: 'Databases' },
-      { ar: 'الجداول', en: 'Tables' },
-      { ar: 'استعلامات SQL', en: 'SQL queries' }
-    ],
-    auth: { ar: 'تفويض رسمي عبر متصفحك بصلاحيات محدّدة', en: 'Official authorization through your browser with scoped permissions' },
-    accent: '#3ecf8e'
-  },
-  gumroad: {
-    id: 'gumroad',
-    name: { ar: 'Gumroad', en: 'Gumroad' },
-    tagline: { ar: 'المنتجات، المبيعات، الطلبات والعملاء', en: 'Products, sales, orders and customers' },
-    description: {
-      ar: 'يستعرض منتجاتك ومبيعاتك وطلباتك وعملاءك، ويحدّث بيانات المنتجات على حسابك في Gumroad.',
-      en: 'Lists your products, sales, orders and customers, and updates product details on your Gumroad account.'
-    },
-    capabilities: [
-      { ar: 'المنتجات', en: 'Products' },
-      { ar: 'المبيعات', en: 'Sales' },
-      { ar: 'الطلبات', en: 'Orders' },
-      { ar: 'العملاء', en: 'Customers' }
-    ],
-    auth: { ar: 'توكن تطبيق رسمي من إعدادات حسابك في Gumroad', en: 'Official application token from your Gumroad account settings' },
-    accent: '#ff90e8'
-  }
-}
+export const PLATFORMS: Record<IntegrationId, PlatformInfo> = Object.fromEntries(
+  CONNECTORS.map((c) => [c.id, c])
+) as Record<IntegrationId, PlatformInfo>
+
+export { CONNECTORS, CONNECTOR_BY_ID, CATEGORIES }
 
 export const isIntegrationId = (v: unknown): v is IntegrationId => typeof v === 'string' && (PLATFORM_IDS as string[]).includes(v)
 
