@@ -145,6 +145,16 @@ export const CONNECTORS: ConnectorInfo[] = [
     authKind: 'oauth-manual', scopes: 'https://www.googleapis.com/auth/drive', docsUrl: 'https://developers.google.com/drive/api', exampleTools: ['search_files', 'read_file', 'add_comment_reply'], accent: '#34a853'
   },
   {
+    id: 'google_cloud', name: a('Google Cloud Console', 'Google Cloud Console'), category: CATEGORIES[6], url: 'https://cloudcli.googleapis.com/mcp',
+    description: a('مشاريع Google Cloud وتشغيل أوامر gcloud وbq على حسابك.', 'Google Cloud projects and running gcloud and bq commands on your account.'),
+    capabilities: [a('المشاريع', 'Projects'), a('gcloud', 'gcloud'), a('BigQuery', 'BigQuery'), a('IAM', 'IAM')],
+    auth: a('تفويض Google يدوي', 'Manual Google authorization'),
+    authDetail: a('فعّل Cloud CLI Execution API وامنح دور mcp.toolUser، ثم أدخل Client ID وClient Secret من OAuth Client (Desktop app) في Google Cloud Console.', 'Enable the Cloud CLI Execution API and grant the mcp.toolUser role, then enter a Client ID and Secret from an OAuth client (Desktop app) in Google Cloud Console.'),
+    authKind: 'oauth-manual', scopes: 'https://www.googleapis.com/auth/cloud-platform',
+    docsUrl: 'https://cloud.google.com/sdk/reference/mcp', keyUrl: 'https://console.cloud.google.com/apis/credentials',
+    exampleTools: ['run_gcloud_command', 'run_bq_command'], accent: '#4285f4'
+  },
+  {
     id: 'moda', name: a('Moda', 'Moda'), category: CATEGORIES[3], url: 'https://agents.moda.app/mcp',
     description: a('عروض PowerPoint وإعلانات Meta وتصاميم السوشيال من قوالب جاهزة.', 'PowerPoint decks, Meta ads and social designs from templates.'),
     capabilities: [a('عروض', 'Decks'), a('إعلانات', 'Ads'), a('تصاميم', 'Designs')],

@@ -78,7 +78,7 @@ export interface Settings {
 export type IntegrationId =
   | 'github' | 'supabase' | 'gumroad'
   | 'gumroad_mcp' | 'shopify' | 'stripe' | 'supermetrics' | 'adspirer_ads' | 'adspirer_analytics'
-  | 'metricool' | 'windsor_social' | 'polar_analytics' | 'gmail' | 'google_calendar' | 'google_drive'
+  | 'metricool' | 'windsor_social' | 'polar_analytics' | 'gmail' | 'google_calendar' | 'google_drive' | 'google_cloud'
   | 'moda' | 'figma' | 'wonder' | 'we_inc' | 'higgsfield' | 'notion' | 'slack' | 'evernote'
   | 'meistertask' | 'read_ai' | 'supersei_crm' | 'nutshell_crm' | 'mychatbot' | 'codewords'
   | 'exa' | 'cloudflare' | 'huggingface' | 'fiverr'
