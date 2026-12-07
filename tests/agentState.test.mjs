@@ -82,9 +82,9 @@ test('عقد لوحة الإيجنت: رسالة النموذج شفافة، ب�
   assert.match(types, /stuck: ComputerStuckState \| null/)
 })
 
-test('عقد المتحكم: بث نصي خفيف بلا صور، والحلقة البصرية موصولة، والشريط العائم بطيف AI مصغّر', () => {
+test('عقد المتحكم: بث نصي خفيف وحلقة بصرية وروبوت سطح مكتب مصغّر', () => {
   const controller = read('src/main/desktop/controller.ts')
-  assert.match(controller, /send\('computer:state', \{ \.\.\.this\.state, ownerSessionId/, 'بث الحالة مباشرة بلا صور')
+  assert.match(controller, /const state = this\.snapshot\(\)\s+send\('computer:state', state\)/, 'بث لقطة الحالة مباشرة بلا صور')
   assert.doesNotMatch(controller, /prevFrame|lastFrame|stateForWire/, 'لا صور في سلك الواجهة إطلاقاً')
   assert.match(controller, /cycleGuard/, 'حارس الحلقة البصرية موصول في المتحكم')
   assert.match(controller, /\[loop-guard\]/, 'سجل واضح عند منع التكرار')
@@ -92,11 +92,16 @@ test('عقد المتحكم: بث نصي خفيف بلا صور، والحلقة
 
   assert.ok(!existsSync(join(ROOT, 'src/renderer/components/computer/DesktopViewer.tsx')), 'معاينة الجهاز أُلغيت من المشروع')
   const hud = read('src/main/desktop/floatingHud.ts')
-  assert.match(hud, /ai-spin/, 'الحد المتحرك بطيف الذكاء الاصطناعي')
-  assert.match(hud, /const w = 480/, 'الشريط أصغر (480×48)')
-  assert.match(hud, /L\('إيقاف', 'Stop'\)/, 'زر الإيقاف يبقى زراً صريحاً في اللغتين')
-  assert.match(hud, /class="msg"/, 'رسالة النموذج في مستطيل شفاف')
-  assert.doesNotMatch(hud, /d9a45c/, 'لا ذهبي في الشريط العائم')
+  assert.ok(Number(hud.match(/const PET_WIDTH = (\d+)/)?.[1]) <= 120, 'الروبوت يبقى صغيراً في وضع الطي')
+  assert.match(hud, /getPrimaryDisplay\(\)\.workArea/, 'يستقر الروبوت داخل مساحة العمل')
+  assert.match(hud, /once\('ready-to-show'/, 'تنتظر النافذة أول رسم قبل الظهور')
+  assert.match(hud, /WINDOWS_CAPTURE_EXCLUSION_BUILD[\s\S]*setContentProtection\(true\)/, 'استبعاد النافذة من الالتقاط يتطلب إصدار ويندوز يدعمه')
+  const hudUi = read('src/renderer/components/computer/HudOverlay.tsx')
+  assert.match(hudUi, /expanded &&/, 'لا تظهر أدوات التحكم إلا عند فتحها')
+  assert.match(hudUi, /action: 'stop'.*t\('إيقاف', 'Stop'\)/, 'زر الإيقاف يبقى زراً صريحاً في اللغتين')
+  const css = read('src/renderer/styles.css')
+  assert.match(css, /\.hud-body\)?, \.hud-body \{\s*background: transparent/)
+  assert.match(css, /pet-look[\s\S]*rotateY\(/, 'للروبوت حركة رأس بمنظور ثلاثي الأبعاد')
 })
 
 test('حراسة الرؤية: لا تذكير progress إلزامي في النواة — الأداة موجودة والقرار للنموذج', () => {

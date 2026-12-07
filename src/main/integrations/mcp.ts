@@ -110,7 +110,10 @@ class HttpTransport implements McpTransport {
     await this.post({ jsonrpc: '2.0', method, params })
   }
 
-  close(): void {}
+  close(): void {
+    if (!this.sessionId) return
+    void fetch(this.url, { method: 'DELETE', headers: { ...this.headers, 'mcp-session-id': this.sessionId } }).catch(() => {})
+  }
 }
 
 class StdioTransport implements McpTransport {
@@ -136,6 +139,7 @@ class StdioTransport implements McpTransport {
     this.child = child
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => this.consume(chunk))
+    child.stderr?.resume()
     child.on('error', (e) => this.failAll(new McpError(`تعذّر تشغيل خادم MCP: ${e.message}`)))
     child.on('exit', (code) => this.failAll(new McpError(`توقف خادم MCP (رمز ${code ?? 0})`)))
   }

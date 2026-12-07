@@ -38,7 +38,8 @@ const api: NtApi = {
     openLatest: (mode) => inv('sessions:openLatest', mode),
     load: (id) => inv('sessions:load', id),
     list: () => inv('sessions:list'),
-    deleteAll: () => inv('sessions:deleteAll')
+    deleteAll: () => inv('sessions:deleteAll'),
+    setIntegrations: (id, ids) => inv('sessions:integrations', id, ids)
   },
   agent: {
     send: (id, t, m, imgs) => inv('agent:send', id, t, m, imgs),
@@ -55,6 +56,7 @@ const api: NtApi = {
     list: () => inv('integrations:list'),
     connect: (id) => inv('integrations:connect', id),
     submitToken: (id, token) => inv('integrations:token', id, token),
+    submitClient: (id, clientId, clientSecret) => inv('integrations:client', id, clientId, clientSecret),
     cancel: (id) => inv('integrations:cancel', id),
     disconnect: (id) => inv('integrations:disconnect', id),
     refresh: (id) => inv('integrations:refresh', id)
@@ -71,6 +73,11 @@ const api: NtApi = {
   computer: {
     state: () => inv('computer:state'),
     control: (action, sessionId) => inv('computer:control', action, sessionId)
+  },
+  hud: {
+    payload: () => inv('hud:payload'),
+    control: (action) => inv('hud:control', action),
+    setExpanded: (expanded) => inv('hud:setExpanded', expanded)
   },
   window: {
     minimize: () => inv('window:minimize'),

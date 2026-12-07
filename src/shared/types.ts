@@ -113,14 +113,12 @@ export interface IntegrationState {
   status: IntegrationStatus
   account: string | null
   detail: string | null
-  pending: { userCode: string; verificationUri: string } | null
+  pending: { userCode: string } | null
   needsToken: boolean
   needsClient: boolean
-  authKind: ConnectorAuth
-  url: string
+  redirectUri: string | null
   tools: IntegrationToolInfo[]
   operations: IntegrationOperation[]
-  connectedAt: number | null
 }
 
 export interface IntegrationApproval {
@@ -184,6 +182,7 @@ export interface SessionInfo {
   updatedAt: number
   running: boolean
   mode?: SessionMode
+  integrations?: IntegrationId[] | null
 }
 
 export type SessionMode = 'studio' | 'agent'
@@ -347,11 +346,30 @@ export interface ComputerState {
   logicalHeight: number
   activeWindowTitle: string
   activeWindowProcess: string
-  studioMinimized: boolean
   stuck: ComputerStuckState | null
   errorMessage?: string
   ownerSessionId?: string | null
 }
+
+export interface HudPayload {
+  status: ComputerAgentStatus
+  thought: string
+  stuck: boolean
+  lang: Lang
+  expanded: boolean
+}
+
+export const POINTER_ACTIONS: ReadonlySet<string> = new Set([
+  'left_click',
+  'click',
+  'double_click',
+  'triple_click',
+  'right_click',
+  'middle_click',
+  'left_click_drag',
+  'drag',
+  'scroll'
+])
 
 export interface Bounds {
   x: number

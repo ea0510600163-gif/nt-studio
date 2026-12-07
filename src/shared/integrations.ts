@@ -1,23 +1,26 @@
 import type { IntegrationApproval, IntegrationId, Localized } from './types'
-import { CONNECTORS, CONNECTOR_BY_ID, CATEGORIES, type ConnectorInfo } from './connectors'
-
-export interface PlatformInfo extends ConnectorInfo {}
+import { CONNECTORS, CATEGORIES } from './connectors'
 
 export const PLATFORM_IDS: IntegrationId[] = CONNECTORS.map((c) => c.id)
 
-export const PLATFORMS: Record<IntegrationId, PlatformInfo> = Object.fromEntries(
+export const PLATFORMS: Record<IntegrationId, (typeof CONNECTORS)[number]> = Object.fromEntries(
   CONNECTORS.map((c) => [c.id, c])
-) as Record<IntegrationId, PlatformInfo>
+) as Record<IntegrationId, (typeof CONNECTORS)[number]>
 
-export { CONNECTORS, CONNECTOR_BY_ID, CATEGORIES }
+export { CONNECTORS, CATEGORIES }
 
 export const isIntegrationId = (v: unknown): v is IntegrationId => typeof v === 'string' && (PLATFORM_IDS as string[]).includes(v)
+
+export const isConnectorEnabled = (selected: IntegrationId[] | null | undefined, id: IntegrationId): boolean =>
+  !selected || selected.includes(id)
 
 export const namespacedToolName = (platform: IntegrationId, tool: string): string =>
   `${platform}_${tool}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64)
 
+const PREFIX_ORDER = [...PLATFORM_IDS].sort((a, b) => b.length - a.length)
+
 export function parseIntegrationTool(name: string): { platform: IntegrationId; tool: string } | null {
-  for (const platform of PLATFORM_IDS) {
+  for (const platform of PREFIX_ORDER) {
     const prefix = `${platform}_`
     if (name.startsWith(prefix) && name.length > prefix.length) return { platform, tool: name.slice(prefix.length) }
   }

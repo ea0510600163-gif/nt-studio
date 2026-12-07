@@ -11,7 +11,7 @@ const SUPABASE_SCOPES = 'organizations:read projects:read projects:write databas
 const GUMROAD_API = 'https://api.gumroad.com/v2'
 const CALLBACK_TIMEOUT_MS = 300_000
 
-export type GithubDevice = Awaited<ReturnType<typeof requestDeviceCode>>
+type GithubDevice = Awaited<ReturnType<typeof requestDeviceCode>>
 
 export const githubDeviceStart = (): Promise<GithubDevice> => requestDeviceCode('repo read:user')
 export const githubDevicePoll = (device: GithubDevice, signal: AbortSignal): Promise<string> => pollToken(device, signal)
@@ -98,14 +98,16 @@ export const exchangeSupabaseCode = (client: SupabaseClient, code: string, verif
     resource: SUPABASE_RESOURCE
   })
 
-export const refreshSupabaseToken = (client: SupabaseClient, refreshToken: string): Promise<SupabaseTokens> =>
-  tokenRequest({
+export const refreshSupabaseToken = async (client: SupabaseClient, refreshToken: string): Promise<SupabaseTokens> => {
+  const next = await tokenRequest({
     grant_type: 'refresh_token',
     refresh_token: refreshToken,
     client_id: client.clientId,
     client_secret: client.clientSecret,
     resource: SUPABASE_RESOURCE
   })
+  return { ...next, refreshToken: next.refreshToken ?? refreshToken }
+}
 
 export async function supabaseAccount(token: string): Promise<string | null> {
   const res = await fetch(`${SUPABASE_AS}/v1/organizations`, { headers: { authorization: `Bearer ${token}`, accept: 'application/json' } })
@@ -115,6 +117,7 @@ export async function supabaseAccount(token: string): Promise<string | null> {
 }
 
 export function waitForAuthCode(port: number, state: string, signal: AbortSignal): Promise<string> {
+  if (signal.aborted) return Promise.reject(new Error('أُلغي الربط'))
   return new Promise<string>((resolve, reject) => {
     let settled = false
     const finish = (fn: () => void) => {
@@ -134,12 +137,19 @@ export function waitForAuthCode(port: number, state: string, signal: AbortSignal
       const code = url.searchParams.get('code')
       const error = url.searchParams.get('error')
       const gotState = url.searchParams.get('state')
+      if (!code && !error) {
+        res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }).end('طلب غير صالح')
+        return
+      }
+      if (gotState !== state) {
+        res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }).end('حالة تفويض غير مطابقة')
+        return
+      }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       res.end('<!doctype html><meta charset="utf-8"><title>NT Studio</title><body style="margin:0;height:100vh;display:grid;place-items:center;background:#1d1d1d;color:#f0f0f0;font-family:sans-serif"><p>تم التفويض. أغلق هذه الصفحة وعُد إلى NT Studio.</p></body>')
       finish(() => {
         if (error) reject(new Error(`رُفض التفويض: ${error}`))
-        else if (!code || gotState !== state) reject(new Error('استجابة التفويض غير صالحة'))
-        else resolve(code)
+        else resolve(code!)
       })
     })
     const onAbort = () => finish(() => reject(new Error('أُلغي الربط')))

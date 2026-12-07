@@ -1,3 +1,5 @@
+import { POINTER_ACTIONS } from '@shared/types'
+
 const FP_COLS = 32
 const FP_ROWS = 24
 
@@ -52,17 +54,6 @@ export function compareFingerprints(prev: FrameFingerprint | null, next: FrameFi
   const mad = sum / prev.length
   return { changed: mad >= MAD_MIN || cells >= CELLS_MIN, mad, changedCells: cells }
 }
-
-export const POINTER_ACTIONS: ReadonlySet<string> = new Set([
-  'left_click',
-  'click',
-  'double_click',
-  'triple_click',
-  'right_click',
-  'middle_click',
-  'left_click_drag',
-  'drag'
-])
 
 export function describeAction(kind: string, x?: number, y?: number, text?: string): string {
   const pos = x != null && y != null ? ` عند (${Math.round(x)}, ${Math.round(y)})` : ''

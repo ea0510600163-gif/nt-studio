@@ -44,6 +44,14 @@ export default defineConfig({
   renderer: {
     resolve: { alias: { ...alias, '@': resolve('src/renderer') } },
     plugins: [react(), tailwindcss(), devCsp],
-    build: { rollupOptions: { output: { manualChunks } } }
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve('src/renderer/index.html'),
+          hud: resolve('src/renderer/hud.html')
+        },
+        output: { manualChunks }
+      }
+    }
   }
 })

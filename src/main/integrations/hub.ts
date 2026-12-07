@@ -1,8 +1,9 @@
 import { join } from 'path'
 import type { IntegrationId, IntegrationOperation, IntegrationState, IntegrationStatus } from '@shared/types'
-import { PLATFORMS, PLATFORM_IDS, classifyTool, namespacedToolName, operationTitle, type ToolFacts } from '@shared/integrations'
+import { PLATFORMS, PLATFORM_IDS, classifyTool, isConnectorEnabled, namespacedToolName, operationTitle, type ToolFacts } from '@shared/integrations'
 import { send } from '../bus'
 import { log } from '../logger'
+import { findFreePort } from '../ports'
 import { db } from '../store/db'
 import { deleteSecret, readSecret, saveSecret } from '../store/secrets'
 import { errMsg, uid } from '../util/index'
@@ -28,10 +29,10 @@ import { McpClient, McpError, httpTransport, stdioTransport, type McpTool, type 
 import { clearPlatformTools, integrationToolEntry, setPlatformTools } from './toolIndex'
 import {
   authorizeUrl,
+  discover,
   exchangeCode,
   makeSession,
   refreshCredential,
-  revokeCredential,
   type OAuthSession,
   type StoredCredential
 } from './genericAuth'
@@ -46,9 +47,10 @@ interface Runtime {
   status: IntegrationStatus
   account: string | null
   detail: string | null
-  pending: { userCode: string; verificationUri: string } | null
+  pending: { userCode: string } | null
   needsToken: boolean
   needsClient: boolean
+  redirectUri: string | null
   session: OAuthSession | null
   connectedAt: number | null
   tools: McpTool[]
@@ -62,7 +64,7 @@ const runtimes = new Map<IntegrationId, Runtime>()
 function rt(id: IntegrationId): Runtime {
   let r = runtimes.get(id)
   if (!r) {
-    r = { status: 'disconnected', account: null, detail: null, pending: null, needsToken: false, needsClient: false, session: null, connectedAt: null, tools: [], ops: [], client: null, flow: null }
+    r = { status: 'disconnected', account: null, detail: null, pending: null, needsToken: false, needsClient: false, redirectUri: null, session: null, connectedAt: null, tools: [], ops: [], client: null, flow: null }
     runtimes.set(id, r)
   }
   return r
@@ -86,9 +88,7 @@ function snapshot(id: IntegrationId): IntegrationState {
     pending: r.pending,
     needsToken: r.needsToken,
     needsClient: r.needsClient,
-    authKind: PLATFORMS[id].authKind,
-    url: PLATFORMS[id].url,
-    connectedAt: r.connectedAt,
+    redirectUri: r.redirectUri,
     tools: r.tools.map((tool) => {
       const facts = factsOf(tool)
       const kind = classifyTool(facts)
@@ -128,15 +128,17 @@ function transportFor(id: IntegrationId, token: string): McpTransport {
   if (id === 'github') return httpTransport(GITHUB_MCP_URL, { authorization: `Bearer ${token}`, 'x-mcp-toolsets': GITHUB_TOOLSETS })
   if (id === 'supabase') return httpTransport(SUPABASE_MCP_URL, { authorization: `Bearer ${token}` })
   if (id === 'gumroad') return stdioTransport(process.execPath, [gumroadServerPath()], { ELECTRON_RUN_AS_NODE: '1', GUMROAD_ACCESS_TOKEN: token })
-  const headers = token ? { authorization: `Bearer ${token}` } : {}
+  const headers: Record<string, string> = {}
+  if (token) headers.authorization = `Bearer ${token}`
   return httpTransport(PLATFORMS[id].url, headers)
 }
 
 async function accountFor(id: IntegrationId, token: string): Promise<string | null> {
+  if (id === 'gumroad') return await gumroadAccount(token)
   try {
     if (id === 'github') return await githubAccount(token)
     if (id === 'supabase') return await supabaseAccount(token)
-    return await gumroadAccount(token)
+    return null
   } catch {
     return null
   }
@@ -153,16 +155,30 @@ function fail(id: IntegrationId, message: string): void {
   r.detail = message
   r.pending = null
   r.needsToken = false
+  r.needsClient = false
   r.flow = null
   log.warn(`تكامل ${id}: ${message}`)
   broadcast()
 }
 
-async function establish(id: IntegrationId, token: string): Promise<boolean> {
+async function establish(id: IntegrationId, token: string, signal?: AbortSignal): Promise<boolean> {
+  let client: McpClient | null = null
   try {
-    const client = await McpClient.connect(transportFor(id, token))
+    client = await McpClient.connect(transportFor(id, token))
+    if (signal?.aborted) {
+      client.close()
+      return false
+    }
     const tools = await client.listTools()
+    if (signal?.aborted) {
+      client.close()
+      return false
+    }
     const account = await accountFor(id, token)
+    if (signal?.aborted) {
+      client.close()
+      return false
+    }
     const r = rt(id)
     r.client?.close()
     r.client = client
@@ -171,6 +187,8 @@ async function establish(id: IntegrationId, token: string): Promise<boolean> {
     r.detail = null
     r.pending = null
     r.needsToken = false
+    r.needsClient = false
+    r.redirectUri = null
     r.account = account
     r.connectedAt = Date.now()
     r.flow = null
@@ -180,6 +198,8 @@ async function establish(id: IntegrationId, token: string): Promise<boolean> {
     broadcast()
     return true
   } catch (e) {
+    client?.close()
+    if (signal?.aborted) return false
     fail(id, errMsg(e))
     return false
   }
@@ -234,16 +254,21 @@ async function freshCredential(id: IntegrationId, force = false): Promise<Stored
   if (!cred.refreshToken || !cred.clientId) return cred
   try {
     const r = rt(id)
-    const session: OAuthSession = r.session ?? {
-      clientId: cred.clientId,
-      clientSecret: cred.clientSecret,
-      redirectUri: '',
-      state: '',
-      verifier: '',
-      challenge: '',
-      server: { authorizationEndpoint: '', tokenEndpoint: '', pkce: ['S256'] },
-      scope: PLATFORMS[id].scopes,
-      resource: cred.resource
+    let session = r.session
+    if (!session) {
+      const found = await discover(id)
+      if (!found.server) return cred
+      session = {
+        clientId: cred.clientId,
+        clientSecret: cred.clientSecret,
+        redirectUri: '',
+        state: '',
+        verifier: '',
+        challenge: '',
+        server: found.server,
+        scope: PLATFORMS[id].scopes,
+        resource: cred.resource
+      }
     }
     const next = await refreshCredential(session, cred.refreshToken)
     saveSecret(`int:${id}`, JSON.stringify(next))
@@ -254,32 +279,47 @@ async function freshCredential(id: IntegrationId, force = false): Promise<Stored
   }
 }
 
-async function startGeneric(id: IntegrationId, flow: AbortController, manual?: { clientId?: string; clientSecret?: string }): Promise<void> {
+async function startGeneric(id: IntegrationId, flow: AbortController, manual?: { clientId?: string; clientSecret?: string }, force = false): Promise<void> {
   const kind = PLATFORMS[id].authKind
-  const existing = await freshCredential(id)
-  if (existing && (await establish(id, existing.accessToken))) return
+  const existing = force ? null : await freshCredential(id)
+  if (existing && (await establish(id, existing.accessToken, flow.signal))) return
   if (kind === 'none') {
-    await establish(id, '')
+    await establish(id, '', flow.signal)
     return
   }
   if (kind === 'api-key') {
+    const saved = force ? null : await tokenFor(id)
+    if (saved && (await establish(id, saved, flow.signal))) return
+    if (!saved && PLATFORMS[id].optionalToken && (await establish(id, '', flow.signal))) return
     const r = rt(id)
     r.needsToken = true
-    r.detail = PLATFORMS[id].authDetail[globalThis.navigator?.language?.startsWith('ar') ? 'ar' : 'en']
     broadcast()
     const opened = await openExternalUrl(PLATFORMS[id].keyUrl ?? PLATFORMS[id].docsUrl ?? PLATFORMS[id].url)
     if (opened) throw new Error(opened)
     return
   }
-  const session = await makeSession(id, manual, flow.signal)
   const r = rt(id)
+  if (!r.redirectUri) r.redirectUri = `http://127.0.0.1:${await findFreePort(48_200)}/callback`
+  const found = await discover(id, flow.signal)
+  if (!found.server) throw new Error('هذا الموصل لا يتطلب تفويضًا')
+  if (!found.server.registrationEndpoint && !manual?.clientId) {
+    r.needsClient = true
+    broadcast()
+    return
+  }
+  const session = await makeSession(id, r.redirectUri, manual, flow.signal)
   r.session = session
   const codePromise = waitForAuthCode(Number(new URL(session.redirectUri).port), session.state, flow.signal)
+  codePromise.catch(() => {})
   const opened = await openExternalUrl(await authorizeUrl(session))
-  if (opened) throw new Error(opened)
+  if (opened) {
+    flow.abort()
+    fail(id, opened)
+    return
+  }
   const cred = await exchangeCode(session, await codePromise, flow.signal)
   saveSecret(`int:${id}`, JSON.stringify(cred))
-  await establish(id, cred.accessToken)
+  await establish(id, cred.accessToken, flow.signal)
 }
 
 function begin(id: IntegrationId): AbortController {
@@ -297,51 +337,55 @@ function begin(id: IntegrationId): AbortController {
   return flow
 }
 
-async function startGitHub(flow: AbortController): Promise<void> {
-  const existing = readSecret('int:github')
-  if (existing && (await establish('github', existing))) return
+async function startGitHub(flow: AbortController, force: boolean): Promise<void> {
+  const existing = force ? null : readSecret('int:github')
+  if (existing && (await establish('github', existing, flow.signal))) return
   const device = await githubDeviceStart()
+  if (flow.signal.aborted) return
   const r = rt('github')
-  r.pending = { userCode: device.user_code, verificationUri: device.verification_uri }
+  r.pending = { userCode: device.user_code }
   broadcast()
   const opened = await openExternalUrl(device.verification_uri)
-  if (opened) throw new Error(opened)
+  if (opened) {
+    flow.abort()
+    fail('github', opened)
+    return
+  }
   const token = await githubDevicePoll(device, flow.signal)
   saveSecret('int:github', token)
-  await establish('github', token)
+  await establish('github', token, flow.signal)
 }
 
-async function startSupabase(flow: AbortController): Promise<void> {
-  const existing = await supabaseToken()
-  if (existing && (await establish('supabase', existing))) return
+async function startSupabase(flow: AbortController, force: boolean): Promise<void> {
+  const existing = force ? null : await supabaseToken()
+  if (existing && (await establish('supabase', existing, flow.signal))) return
   const { uri, port } = await supabaseRedirectUri()
+  if (flow.signal.aborted) return
   const client = await registerSupabaseClient(uri)
   saveSecret('int:supabase:client', JSON.stringify(client))
   const verifier = randomUrl(48)
   const state = randomUrl(16)
   const codePromise = waitForAuthCode(port, state, flow.signal)
+  codePromise.catch(() => {})
   const opened = await openExternalUrl(supabaseAuthorizeUrl(client, state, pkceChallenge(verifier)))
-  if (opened) throw new Error(opened)
+  if (opened) {
+    flow.abort()
+    fail('supabase', opened)
+    return
+  }
   const tokens = await exchangeSupabaseCode(client, await codePromise, verifier)
   saveSecret('int:supabase', JSON.stringify(tokens))
-  await establish('supabase', tokens.accessToken)
-}
-
-async function startGumroad(): Promise<void> {
-  const r = rt('gumroad')
-  r.needsToken = true
-  broadcast()
-  const opened = await openExternalUrl('https://gumroad.com/settings/advanced#application-form')
-  if (opened) throw new Error(opened)
+  await establish('supabase', tokens.accessToken, flow.signal)
 }
 
 export function connectIntegration(id: IntegrationId): IntegrationState[] {
+  const force = rt(id).status === 'connected'
   const flow = begin(id)
   void (async () => {
     try {
-      if (id === 'github') await startGitHub(flow)
-      else if (id === 'supabase') await startSupabase(flow)
-      else await startGumroad()
+      if (id === 'github') await startGitHub(flow, force)
+      else if (id === 'supabase') await startSupabase(flow, force)
+      else await startGeneric(id, flow, undefined, force)
     } catch (e) {
       if (!flow.signal.aborted) fail(id, errMsg(e))
     }
@@ -353,20 +397,39 @@ export async function submitIntegrationToken(id: IntegrationId, token: string): 
   const clean = token.trim()
   if (!clean) throw new Error('التوكن مطلوب')
   const r = rt(id)
+  const previous = readSecret(`int:${id}`)
   r.flow?.abort()
   r.flow = null
   r.needsToken = false
+  r.needsClient = false
+  r.pending = null
+  r.session = null
   r.status = 'connecting'
   r.detail = null
   broadcast()
   try {
-    const account = id === 'gumroad' ? await gumroadAccount(clean) : null
     saveSecret(`int:${id}`, clean)
-    if (account) r.account = account
-    await establish(id, clean)
+    if (!(await establish(id, clean))) {
+      if (previous) saveSecret(`int:${id}`, previous)
+      else deleteSecret(`int:${id}`)
+    }
   } catch (e) {
+    if (previous) saveSecret(`int:${id}`, previous)
+    else deleteSecret(`int:${id}`)
     fail(id, errMsg(e))
   }
+  return listIntegrations()
+}
+
+export function submitIntegrationClient(id: IntegrationId, clientId: string, clientSecret: string): IntegrationState[] {
+  const flow = begin(id)
+  void (async () => {
+    try {
+      await startGeneric(id, flow, { clientId: clientId.trim(), clientSecret: clientSecret.trim() })
+    } catch (e) {
+      if (!flow.signal.aborted) fail(id, errMsg(e))
+    }
+  })()
   return listIntegrations()
 }
 
@@ -375,10 +438,16 @@ export function cancelIntegration(id: IntegrationId): IntegrationState[] {
   r.flow?.abort()
   r.flow = null
   if (r.status === 'connecting') {
-    r.status = 'disconnected'
+    r.status = r.client ? 'connected' : 'disconnected'
     r.pending = null
     r.needsToken = false
+    r.needsClient = false
     r.detail = null
+    if (!r.client) {
+      r.tools = []
+      r.ops = []
+      clearPlatformTools(id)
+    }
   }
   broadcast()
   return listIntegrations()
@@ -400,7 +469,10 @@ export function disconnectIntegration(id: IntegrationId): IntegrationState[] {
   r.detail = null
   r.pending = null
   r.needsToken = false
+  r.needsClient = false
+  r.redirectUri = null
   r.connectedAt = null
+  r.session = null
   r.flow = null
   log.info(`تكامل ${id}: مفصول`)
   broadcast()
@@ -414,9 +486,11 @@ export async function refreshIntegration(id: IntegrationId): Promise<Integration
   r.status = 'connecting'
   r.detail = null
   broadcast()
-  const token = await tokenFor(id)
-  if (!token) fail(id, 'لا يوجد تفويض محفوظ — أعد الربط من مركز التكاملات')
-  else await establish(id, token)
+  const kind = PLATFORMS[id].authKind
+  const oauth = kind === 'oauth-dcr' || kind === 'oauth-manual'
+  const token = oauth && id !== 'supabase' ? ((await freshCredential(id))?.accessToken ?? null) : await tokenFor(id)
+  if (token === null && kind !== 'none' && !PLATFORMS[id].optionalToken) fail(id, 'لا يوجد تفويض محفوظ — أعد الربط من مركز التكاملات')
+  else await establish(id, token ?? '')
   return listIntegrations()
 }
 
@@ -439,9 +513,10 @@ export async function callIntegrationTool(name: string, args: unknown, signal: A
     return res
   } catch (e) {
     if (e instanceof McpError && e.auth) {
-      const fresh = entry.platform === 'supabase' ? await supabaseToken(true) : null
-      if (fresh && (await establish('supabase', fresh)) && rt('supabase').client) {
-        const retry = await rt('supabase').client!.callTool(entry.tool, args, signal)
+      const fresh = entry.platform === 'supabase' ? await supabaseToken(true) : ((await freshCredential(entry.platform, true))?.accessToken ?? null)
+      const client = fresh && (await establish(entry.platform, fresh)) ? rt(entry.platform).client : null
+      if (client) {
+        const retry = await client.callTool(entry.tool, args, signal)
         record(entry.platform, entry.tool, entry.title, !retry.isError, Date.now() - started)
         broadcast()
         return retry
@@ -455,8 +530,8 @@ export async function callIntegrationTool(name: string, args: unknown, signal: A
   }
 }
 
-export function integrationsPromptSection(): string {
-  const lines = PLATFORM_IDS.filter((id) => rt(id).status === 'connected' && rt(id).tools.length).map((id) => {
+export function integrationsPromptSection(enabled?: IntegrationId[] | null): string {
+  const lines = PLATFORM_IDS.filter((id) => isConnectorEnabled(enabled, id) && rt(id).status === 'connected' && rt(id).tools.length).map((id) => {
     const r = rt(id)
     const account = r.account ? ` (account: ${r.account})` : ''
     return `- ${PLATFORMS[id].name.en}${account}: ${r.tools.length} tools exposed with the \`${id}_\` prefix; each tool's schema describes its parameters and results.`
@@ -473,8 +548,11 @@ export function initIntegrations(): void {
       r.connectedAt = meta.connectedAt
     }
     void (async () => {
-      const token = await tokenFor(id)
+      const kind = PLATFORMS[id].authKind
+      const oauth = kind === 'oauth-dcr' || kind === 'oauth-manual'
+      const token = oauth && id !== 'supabase' ? ((await freshCredential(id))?.accessToken ?? null) : await tokenFor(id)
       if (token) await establish(id, token)
+      else if (meta && (kind === 'none' || PLATFORMS[id].optionalToken)) await establish(id, '')
       else if (meta) db().del('integrations', id)
     })()
   }

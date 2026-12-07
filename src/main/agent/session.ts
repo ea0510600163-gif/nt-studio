@@ -1,4 +1,4 @@
-import type { ModelRef, ProjectInfo, SessionInfo, SessionMode, TodoItem } from '@shared/types'
+import type { IntegrationId, ModelRef, ProjectInfo, SessionInfo, SessionMode, TodoItem } from '@shared/types'
 import { db } from '../store/db'
 import { getProject } from '../workspace/projects'
 import type { Msg } from '../providers/types'
@@ -17,6 +17,7 @@ interface SessionMeta {
   mode?: SessionMode
   memory?: AgentMemory | null
   cost?: number
+  integrations?: IntegrationId[] | null
 }
 
 interface PendingUserMessage {
@@ -44,6 +45,7 @@ export class Session {
   mode: SessionMode
   memory: AgentMemory | null
   cost: number
+  integrations: IntegrationId[] | null
   constructor(
     id: string,
     projectId: string | null,
@@ -56,7 +58,8 @@ export class Session {
     cumulativeSteps = 0,
     mode: SessionMode = 'studio',
     memory: AgentMemory | null = null,
-    cost = 0
+    cost = 0,
+    integrations: IntegrationId[] | null = null
   ) {
     this.id = id
     this.projectId = projectId
@@ -70,13 +73,14 @@ export class Session {
     this.mode = mode
     this.memory = memory
     this.cost = cost
+    this.integrations = integrations
     if (projectId) this.project = getProject(projectId) ?? null
   }
   meta(): SessionMeta {
-    return { id: this.id, projectId: this.projectId, title: this.title, updatedAt: this.updatedAt, resumable: this.resumable, plan: this.plan, model: this.model, cumulativeSteps: this.cumulativeSteps, mode: this.mode, memory: this.memory, cost: this.cost }
+    return { id: this.id, projectId: this.projectId, title: this.title, updatedAt: this.updatedAt, resumable: this.resumable, plan: this.plan, model: this.model, cumulativeSteps: this.cumulativeSteps, mode: this.mode, memory: this.memory, cost: this.cost, integrations: this.integrations }
   }
   info(): SessionInfo {
-    return { id: this.id, projectId: this.projectId, title: this.title, updatedAt: this.updatedAt, running: this.running, mode: this.mode }
+    return { id: this.id, projectId: this.projectId, title: this.title, updatedAt: this.updatedAt, running: this.running, mode: this.mode, integrations: this.integrations }
   }
   save() {
     this.updatedAt = Date.now()
@@ -141,7 +145,7 @@ export function getSession(id: string): Session | undefined {
   if (hit) return hit
   const m = db().get<SessionMeta>('sessions', id)
   if (!m) return undefined
-  const s = new Session(m.id, m.projectId, m.title, db().msgs<Msg>(id), Array.isArray(m.plan) ? m.plan : [], m.model ?? null, m.resumable, m.updatedAt, m.cumulativeSteps ?? 0, m.mode ?? 'studio', normalizeMemory(m.memory), m.cost ?? 0)
+  const s = new Session(m.id, m.projectId, m.title, db().msgs<Msg>(id), Array.isArray(m.plan) ? m.plan : [], m.model ?? null, m.resumable, m.updatedAt, m.cumulativeSteps ?? 0, m.mode ?? 'studio', normalizeMemory(m.memory), m.cost ?? 0, Array.isArray(m.integrations) ? m.integrations : null)
   remember(s)
   return s
 }
@@ -199,7 +203,7 @@ export function deleteSessionsForProject(projectId: string): number {
 }
 
 export const listSessions = (): SessionInfo[] =>
-  db().all<SessionMeta>('sessions').sort((a, b) => b.updatedAt - a.updatedAt).map((m) => ({ id: m.id, projectId: m.projectId, title: m.title, updatedAt: m.updatedAt, running: live.get(m.id)?.running ?? false, mode: m.mode ?? 'studio' }))
+  db().all<SessionMeta>('sessions').sort((a, b) => b.updatedAt - a.updatedAt).map((m) => ({ id: m.id, projectId: m.projectId, title: m.title, updatedAt: m.updatedAt, running: live.get(m.id)?.running ?? false, mode: m.mode ?? 'studio', integrations: m.integrations ?? null }))
 
 export function latestSessionForProject(projectId: string): Session | undefined {
   const m = db().all<SessionMeta>('sessions').filter((x) => x.projectId === projectId).sort((a, b) => b.updatedAt - a.updatedAt)[0]

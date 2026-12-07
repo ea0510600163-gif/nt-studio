@@ -16,23 +16,47 @@ registerHooks({
 const {
   PLATFORM_IDS,
   PLATFORMS,
+  CATEGORIES,
   parseIntegrationTool,
   namespacedToolName,
   isIntegrationId,
+  isConnectorEnabled,
   classifyTool,
   operationTitle,
   describeOperation
 } = await import(ROOT + 'src/shared/integrations.ts')
 
-test('كتالوج المنصات يغطي الثلاث منصات بهوية وصلاحيات', () => {
-  assert.deepEqual(PLATFORM_IDS, ['github', 'supabase', 'gumroad'])
+test('كتالوج المنصات يغطي كل الموصلات بهوية ووصف وصلاحيات ثنائية اللغة', () => {
+  assert.ok(PLATFORM_IDS.length >= 30)
+  assert.equal(new Set(PLATFORM_IDS).size, PLATFORM_IDS.length)
   for (const id of PLATFORM_IDS) {
-    assert.ok(PLATFORMS[id].name.ar && PLATFORMS[id].name.en)
-    assert.ok(PLATFORMS[id].accent.startsWith('#'))
-    assert.equal(PLATFORMS[id].capabilities.length, 4)
+    const p = PLATFORMS[id]
+    assert.ok(p.name.ar && p.name.en, id)
+    assert.ok(p.description.ar && p.description.en, id)
+    assert.ok(p.auth.ar && p.auth.en && p.authDetail.ar && p.authDetail.en, id)
+    assert.ok(p.accent.startsWith('#'), id)
+    assert.ok(p.capabilities.length > 0, id)
+    assert.ok(CATEGORIES.includes(p.category), id)
+    assert.match(p.url, /^https:\/\//, id)
+    assert.ok(['oauth-dcr', 'oauth-manual', 'api-key', 'none'].includes(p.authKind), id)
+    assert.ok(p.exampleTools.length > 0, id)
     assert.ok(isIntegrationId(id))
   }
   assert.equal(isIntegrationId('dropbox'), false)
+})
+
+test('اختيار الموصلات لكل محادثة: بلا اختيار يعني الكل، والمصفوفة تحدّد المفعّل', () => {
+  assert.equal(isConnectorEnabled(null, 'github'), true)
+  assert.equal(isConnectorEnabled(undefined, 'stripe'), true)
+  assert.equal(isConnectorEnabled([], 'stripe'), false)
+  assert.equal(isConnectorEnabled(['stripe'], 'stripe'), true)
+  assert.equal(isConnectorEnabled(['stripe'], 'notion'), false)
+})
+
+test('كل فئة تحوي موصلًا واحدًا على الأقل', () => {
+  for (const category of CATEGORIES) {
+    assert.ok(PLATFORM_IDS.some((id) => PLATFORMS[id].category.en === category.en), category.en)
+  }
 })
 
 test('تسمية الأدوات تمنع التصادم بين المنصات ويمكن تحليلها', () => {
@@ -76,11 +100,12 @@ test('الوصف يقتطع المعطيات الطويلة ويحدّد عدد 
   assert.ok(d.details.every((x) => x.value.length <= 161))
 })
 
-test('أيقونات المنصات الأصلية موجودة كمسارات SVG', async () => {
+test('أيقونات المنصات: مسارات أصلية للمعروفة وبديل حرفي يحمل اسم الموصل لغيرها', async () => {
   const source = await (await import('node:fs/promises')).readFile(new URL('src/renderer/lib/platforms.tsx', ROOT), 'utf8')
   assert.match(source, /export function PlatformIcon/)
   for (const path of ['github', 'supabase', 'gumroad']) assert.match(source, new RegExp(`${path}:\\s*$`, 'm'))
   assert.match(source, /viewBox="0 0 24 24"/)
+  assert.match(source, /PLATFORMS\[id\]\.name\.en\.charAt\(0\)\.toUpperCase\(\)/)
 })
 
 test('سجل أدوات التكامل يبدأ فارغًا ويقبل الاستبدال لكل منصة', async () => {

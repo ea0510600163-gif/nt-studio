@@ -50,7 +50,7 @@ export const CONNECTORS: ConnectorInfo[] = [
     description: a('المنتجات والمبيعات والطلبات والعملاء عبر خادم محلي.', 'Products, sales, orders and customers through a local server.'),
     capabilities: [a('المنتجات', 'Products'), a('المبيعات', 'Sales'), a('الطلبات', 'Orders'), a('العملاء', 'Customers')],
     auth: a('توكن تطبيق رسمي من إعدادات Gumroad', 'Official application token from Gumroad settings'), authDetail: a('يُحفظ التوكن مشفرًا ويُمرَّر للخادم المحلي فقط.', 'The token is stored encrypted and passed only to the local server.'),
-    authKind: 'api-key', docsUrl: 'https://gumroad.com/api', exampleTools: ['list_products', 'list_sales', 'list_customers'], accent: '#ff90e8'
+    authKind: 'api-key', docsUrl: 'https://gumroad.com/api', keyUrl: 'https://gumroad.com/settings/advanced#application-form', exampleTools: ['list_products', 'list_sales', 'list_customers'], accent: '#ff90e8'
   },
   {
     id: 'gumroad_mcp',
@@ -271,5 +271,3 @@ export const CONNECTORS: ConnectorInfo[] = [
     authKind: 'none', docsUrl: 'https://www.fiverr.com/mcp', exampleTools: ['search_freelancers', 'get_gig_details'], accent: '#1dbf73'
   }
 ]
-
-export const CONNECTOR_BY_ID = new Map(CONNECTORS.map((c) => [c.id, c]))

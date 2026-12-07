@@ -126,7 +126,7 @@ export const computerTools: Tool[] = [
       ['action']
     ),
     async run(i, ctx) {
-      const conflict = desktopController.controlConflict(ctx.sessionId)
+      const conflict = desktopController.startSession(ctx.sessionId)
       if (conflict) return fail(conflict)
       await desktopController.waitWhilePaused(ctx.signal)
 
@@ -222,7 +222,7 @@ export const computerTools: Tool[] = [
       ['action']
     ),
     async run(i, ctx) {
-      const conflict = desktopController.controlConflict(ctx.sessionId)
+      const conflict = desktopController.startSession(ctx.sessionId)
       if (conflict) return fail(conflict)
       await desktopController.waitWhilePaused(ctx.signal)
       if (i.thought) desktopController.setThought(String(i.thought))
@@ -251,7 +251,7 @@ export const computerTools: Tool[] = [
         if (act === 'minimize_studio') {
           desktopController.minimizeStudio()
           const shot = await desktopController.screenshot(true)
-          return ok('صُغّرت نافذة NT Studio وظهرت لوحة الحالة العائمة أعلى الشاشة. سطح المكتب أمامك الآن بالكامل.', [
+          return ok('صُغّرت نافذة NT Studio. اللقطة تعرض سطح المكتب بعد التصغير.', [
             { mediaType: shot.mediaType, data: shot.data }
           ])
         }

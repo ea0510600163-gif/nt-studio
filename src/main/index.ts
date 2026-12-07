@@ -98,17 +98,11 @@ function createWindow() {
   const broadcastMax = (v: boolean) => send('window:state', { maximized: v })
   win.on('maximize', () => broadcastMax(true))
   win.on('unmaximize', () => broadcastMax(false))
-  win.on('minimize', () => {
-    desktopController.state.studioMinimized = true
-    const hasAgent = allLive().some((s) => s.mode === 'agent' && s.running) || desktopController.state.status !== 'idle'
-    if (hasAgent) floatingHud.show(desktopController.state)
-    desktopController.broadcast()
-  })
-  win.on('restore', () => {
-    desktopController.state.studioMinimized = false
-    floatingHud.hide()
-    desktopController.broadcast()
-  })
+  const syncDesktopHud = () => desktopController.broadcast()
+  win.on('focus', syncDesktopHud)
+  win.on('blur', syncDesktopHud)
+  win.on('minimize', syncDesktopHud)
+  win.on('restore', syncDesktopHud)
   win.webContents.setWindowOpenHandler(({ url }) => {
     void openExternalUrl(url)
     return { action: 'deny' }
@@ -122,6 +116,7 @@ function createWindow() {
     if (getWindow() === win) setWindow(null)
     preview.detach()
     if (winRef === win) winRef = null
+    floatingHud.destroy()
   })
   if (process.env['ELECTRON_RENDERER_URL']) void win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   else void win.loadFile(join(__dirname, '../renderer/index.html'))

@@ -12,24 +12,23 @@ interface Entry {
   resolve: (v: boolean) => void
 }
 
-let current: Entry | null = null
+const pending: Entry[] = []
 const listeners = new Set<() => void>()
 
 const emit = () => { for (const l of listeners) l() }
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } }
-const snapshot = (): Entry | null => current
+const snapshot = (): Entry | null => pending[0] ?? null
 
 function answer(v: boolean) {
-  const entry = current
+  const entry = pending.shift()
   if (!entry) return
-  current = null
   emit()
   entry.resolve(v)
 }
 
 export function requestIntegrationApproval(req: ApprovalRequest): Promise<boolean> {
   return new Promise((resolve) => {
-    current = { req, resolve }
+    pending.push({ req, resolve })
     emit()
   })
 }
@@ -48,9 +47,6 @@ function ApprovalCard({ entry }: { entry: Entry }) {
   const rejectRef = useRef<HTMLButtonElement>(null)
   useOverlayHold()
   const approval = entry.req.integration
-  if (!approval) return null
-  const platform = PLATFORMS[approval.platform]
-  const accent = platformAccent(approval.platform)
 
   useEffect(() => {
     const restore = document.activeElement as HTMLElement | null
@@ -67,6 +63,10 @@ function ApprovalCard({ entry }: { entry: Entry }) {
       if (restore && document.contains(restore)) restore.focus({ preventScroll: true })
     }
   }, [])
+
+  if (!approval) return null
+  const platform = PLATFORMS[approval.platform]
+  const accent = platformAccent(approval.platform)
 
   return (
     <div className="fixed inset-0 z-[60] grid place-items-center bg-black/55 p-6 backdrop-blur-md" onMouseDown={(e) => e.target === e.currentTarget && answer(false)}>

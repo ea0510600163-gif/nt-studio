@@ -1,37 +1,8 @@
 import { Activity, Bot, CheckCircle2, Circle, Crosshair, Hand, ListChecks, Minimize2, Pause, Play, ShieldAlert, Sparkles, Square } from 'lucide-react'
 import { useStore } from '@/lib/store'
 import { useLang } from '@/lib/i18n'
+import { formatElapsed, statusMeta } from '@/lib/computerUi'
 import { confirmAction } from '../ConfirmDialog'
-import type { ComputerAgentStatus, Lang } from '@shared/types'
-
-function formatElapsed(ms: number): string {
-  const totalSec = Math.max(0, Math.floor((ms || 0) / 1000))
-  const mm = String(Math.floor(totalSec / 60)).padStart(2, '0')
-  const ss = String(totalSec % 60).padStart(2, '0')
-  return `${mm}:${ss}`
-}
-
-function statusMeta(status: ComputerAgentStatus, lang: Lang): { label: string; tone: 'brass' | 'jade' | 'coral' | 'mute' } {
-  const ar = lang === 'ar'
-  switch (status) {
-    case 'thinking':
-      return { label: ar ? 'يحلّل ويخطّط…' : 'Analyzing & planning…', tone: 'brass' }
-    case 'acting':
-      return { label: ar ? 'ينفّذ' : 'Executing', tone: 'jade' }
-    case 'waiting':
-      return { label: ar ? 'ينتظر تأكيدك' : 'Waiting for confirmation', tone: 'brass' }
-    case 'paused':
-      return { label: ar ? 'متوقف مؤقتاً' : 'Paused', tone: 'brass' }
-    case 'takeover':
-      return { label: ar ? 'الجهاز بين يديك' : 'You have control', tone: 'brass' }
-    case 'done':
-      return { label: ar ? 'مهمة منجزة' : 'Task done', tone: 'jade' }
-    case 'error':
-      return { label: ar ? 'خطأ في التنفيذ' : 'Execution error', tone: 'coral' }
-    default:
-      return { label: ar ? 'جاهز للعمل' : 'Ready', tone: 'mute' }
-  }
-}
 
 export default function AgentConsole() {
   const { lang } = useLang()

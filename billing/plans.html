@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://odtsddwvillhlzrvsvqt.supabase.co; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+    <meta name="description" content="قارن باقات مدار واختر رصيد النموذج المدمج الذي يناسب استخدامك.">
+    <meta name="theme-color" content="#111411">
+    <link rel="canonical" href="https://ea0510600163-gif.github.io/nt-studio-billing/plans.html">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="باقات مدار — NT Studio">
+    <meta property="og:image" content="https://ea0510600163-gif.github.io/nt-studio-billing/assets/madar-cover.jpg">
+    <link rel="icon" href="./assets/icon.png">
+    <title>باقات مدار — NT Studio</title>
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <header class="bar wrap">
+      <a class="brand" href="./" aria-label="NT Studio"><span class="mark" aria-hidden="true">NT</span><span>NT Studio</span></a>
+      <nav aria-label="التنقل الرئيسي" data-copy-aria="nav">
+        <a href="./" data-copy="navHome" data-local-link>الرئيسية</a>
+        <a href="#plans" data-copy="navPlans">الباقات</a>
+        <a href="#questions" data-copy="navHelp">الأسئلة الشائعة</a>
+      </nav>
+      <a class="button secondary nav-account" href="./sign-in.html" data-copy="navAccount" data-local-link>تسجيل الدخول</a>
+      <button class="language" id="language" type="button" aria-label="English" lang="en">EN</button>
+    </header>
+    <main class="wrap">
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="model">مدار</p>
+          <h1 data-copy="headline">قوة النموذج المدمج، برصيد يناسب عملك.</h1>
+          <p class="lede" data-copy="intro">شغّل محادثاتك ومشاريعك باستخدام نموذج مدار. اختر رصيدك الشهري، وتابع استخدامه من داخل التطبيق.</p>
+          <a class="button primary" href="#plans" data-copy="compare">قارن الباقات</a>
+        </div>
+        <div class="wallet" id="preview-wallet" hidden aria-hidden="true">
+          <div class="wallet-header"><span class="mark">NT</span><span>مدار</span></div>
+          <div class="wallet-body">
+            <span class="wallet-label" data-copy="wallet">رصيد الباقة</span>
+            <span class="wallet-amount" id="preview-credits" dir="ltr"></span>
+            <span class="wallet-unit" data-copy="creditUnit">كريدت</span>
+            <div class="wallet-trace"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <span class="wallet-note" data-copy="walletNote">يُضاف مع كل دفعة شهرية مؤكدة</span>
+          </div>
+        </div>
+      </section>
+      <section id="plans" class="plans" aria-labelledby="plans-title">
+        <header class="section-head">
+          <h2 id="plans-title" data-copy="plansTitle">اختر رصيدك الشهري</h2>
+          <p data-copy="plansIntro">تظهر العملة والإجمالي النهائي في Gumroad قبل تأكيد الاشتراك.</p>
+        </header>
+        <div class="plan-grid" id="catalog" aria-busy="true"></div>
+        <p id="status" class="status" role="status" aria-live="polite">جارٍ تحميل الباقات…</p>
+        <button class="button secondary" id="retry" type="button" data-copy="retry" hidden>إعادة المحاولة</button>
+        <noscript><p>يتطلب عرض الباقات وتحديث حالة الشراء تشغيل JavaScript. JavaScript is required to load plans.</p></noscript>
+        <div class="checkout-note">
+          <span class="marker" aria-hidden="true"></span>
+          <p data-copy="checkoutNote">الدفع عبر Gumroad. يُضاف رصيد الباقة إلى حسابك بعد تأكيد الدفعة، وتدير التجديد من رابط الاشتراك في الإيصال.</p>
+        </div>
+        <dialog class="checkout-dialog" id="review" aria-labelledby="review-title">
+          <div class="review-contents">
+            <img class="review-cover" src="./assets/madar-cover.jpg" width="1672" height="941" alt="MADAR · NT Studio">
+            <div class="review-body">
+              <p class="model" data-copy="reviewLabel">مراجعة الاشتراك</p>
+              <h2 id="review-title"></h2>
+              <dl class="review-details">
+                <div><dt data-copy="reviewBilling">الدفع الشهري</dt><dd id="review-price" dir="ltr"></dd></div>
+                <div><dt data-copy="reviewCredits">الرصيد مع كل دفعة</dt><dd id="review-credits"></dd></div>
+              </dl>
+              <p class="checkout-note" data-copy="reviewNote">يظهر الإجمالي النهائي والضرائب، إن وجدت، في Gumroad قبل تأكيد الدفع. يتجدد الاشتراك شهريًا ويمكن إيقاف التجديد من إيصال Gumroad.</p>
+              <p id="review-status" class="status" role="status" aria-live="polite" hidden></p>
+              <div class="site-actions">
+                <button type="button" class="button primary" id="go-pay" data-copy="subscribe">تابع إلى الدفع</button>
+                <form method="dialog"><button class="button secondary" data-copy="reviewBack">رجوع للباقات</button></form>
+              </div>
+            </div>
+          </div>
+        </dialog>
+      </section>
+      <section id="questions" class="questions" aria-labelledby="questions-title">
+        <h2 id="questions-title" data-copy="navHelp">الأسئلة الشائعة</h2>
+        <div class="question-list">
+          <details>
+            <summary data-copy="q1">أين أرى الرصيد؟</summary>
+            <p data-copy="a1">افتح قسم الاشتراك في NT Studio لعرض الرصيد المتاح على حسابك.</p>
+          </details>
+          <details>
+            <summary data-copy="q2">ما الذي يستهلك الكريدت؟</summary>
+            <p data-copy="a2">طلبات مدار وحدها تُخصم من رصيدك في NT Studio. المزوّدون الذين تضيفهم بمفاتيحك يحاسبونك عبر حساباتك لديهم.</p>
+          </details>
+          <details>
+            <summary data-copy="q3">كيف ألغي التجديد؟</summary>
+            <p data-copy="a3">افتح رابط إدارة الاشتراك في إيصال Gumroad لإيقاف التجديد. يظهر السعر والموعد قبل الدفع وتجد تفاصيله في إيصالك.</p>
+          </details>
+          <details>
+            <summary data-copy="q4">ماذا لو لم يظهر الرصيد بعد الدفع؟</summary>
+            <p data-copy="a4">تحقّق من أنك تستخدم الحساب الذي بدأت الشراء منه. احتفظ بإيصال Gumroad للرجوع إلى دعم البائع عند الحاجة.</p>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer class="footer wrap"><span>NT Studio</span><a href="https://eyamy.gumroad.com" rel="noreferrer" data-copy="store">متجر Gumroad</a></footer>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

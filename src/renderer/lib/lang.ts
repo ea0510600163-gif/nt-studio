@@ -13,3 +13,7 @@ export function storedLang(): Lang {
 export function isEnglish(): boolean {
   return storedLang() === 'en'
 }
+
+export function L(lang: Lang, ar: string, en: string): string {
+  return lang === 'ar' ? ar : en
+}

@@ -8,6 +8,7 @@ import type {
   ComputerStuckState,
   RunEndReason
 } from '@shared/types'
+import { POINTER_ACTIONS } from '@shared/types'
 import { getSession } from '../agent/session'
 import { getWindow, send } from '../bus'
 import { log } from '../logger'
@@ -27,7 +28,6 @@ import {
 import {
   ActionCycleGuard,
   type FrameFingerprint,
-  POINTER_ACTIONS,
   actionSignature,
   compareFingerprints,
   describeAction,
@@ -94,7 +94,6 @@ class DesktopController {
     logicalHeight: DEFAULT_LOGICAL.h,
     activeWindowTitle: '',
     activeWindowProcess: '',
-    studioMinimized: false,
     stuck: null
   }
 
@@ -138,12 +137,9 @@ class DesktopController {
     return this.ownerSessionId !== null && getSession(this.ownerSessionId)?.running === true
   }
 
-  startSession(sessionId: string) {
+  startSession(sessionId: string): string | null {
     const conflict = this.controlConflict(sessionId)
-    if (conflict) {
-      log.warn(conflict)
-      return
-    }
+    if (conflict || this.ownsSession(sessionId)) return conflict
     this.ownerSessionId = sessionId
     this.runStartedAt = Date.now()
     this.pausedAccumMs = 0
@@ -168,11 +164,11 @@ class DesktopController {
     this.startTicker()
     this.syncScreenMetrics()
     this.broadcast()
+    return null
   }
 
-  endSession(reason: RunEndReason, errorMessage?: string) {
-    if (this.ownerIsLive()) return
-    this.finishRun(reason, errorMessage)
+  endSession(sessionId: string, reason: RunEndReason) {
+    if (this.ownsSession(sessionId)) this.finishRun(reason)
   }
 
   private finishRun(reason: RunEndReason, errorMessage?: string) {
@@ -201,6 +197,7 @@ class DesktopController {
       errorMessage
     }
     this.broadcast()
+    if (getWindow()?.isMinimized()) this.restoreStudio()
   }
 
   private startTicker() {
@@ -415,9 +412,6 @@ class DesktopController {
     try {
       const w = getWindow()
       if (w && !w.isDestroyed() && !w.isMinimized()) w.minimize()
-      this.state = { ...this.state, studioMinimized: true }
-      floatingHud.show(this.state)
-      this.broadcast()
     } catch (e) {
       log.warn('تعذّر تصغير النافذة', String(e))
     }
@@ -431,9 +425,6 @@ class DesktopController {
         w.show()
         w.focus()
       }
-      this.state = { ...this.state, studioMinimized: false }
-      floatingHud.hide()
-      this.broadcast()
     } catch (e) {
       log.warn('تعذّر استعادة النافذة', String(e))
     }
@@ -1268,10 +1259,11 @@ class DesktopController {
   }
 
   broadcast() {
-    send('computer:state', { ...this.state, ownerSessionId: this.ownerSessionId })
-    if (this.state.studioMinimized || (this.state.status !== 'idle' && this.state.status !== 'done')) {
-      floatingHud.pushState(this.state)
-    }
+    const state = this.snapshot()
+    send('computer:state', state)
+    const studio = getWindow()
+    const studioInForeground = !studio || studio.isDestroyed() || (studio.isFocused() && !studio.isMinimized())
+    floatingHud.update(state, studioInForeground)
   }
 
   shutdown() {

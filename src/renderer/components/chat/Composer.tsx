@@ -1,6 +1,7 @@
-import { AlertTriangle, Check, ChevronLeft, FilePlus2, FileText, FolderOpen, FolderPlus, ImagePlus, LoaderCircle, Plus, RotateCcw, Search, SendHorizontal, Settings2, Sparkles, Square, TerminalSquare, Upload, WandSparkles, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronLeft, FilePlus2, FileText, FolderOpen, FolderPlus, ImagePlus, LoaderCircle, Plug, Plus, RotateCcw, Search, SendHorizontal, Settings2, Sparkles, Square, TerminalSquare, Upload, WandSparkles, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Lang, Phase, PickedFile, PickedFolder, SkillInfo } from '@shared/types'
+import type { IntegrationId, Lang, Phase, PickedFile, PickedFolder, SkillInfo } from '@shared/types'
+import { PLATFORMS, isConnectorEnabled } from '@shared/integrations'
 import { ALLOWED_IMAGE_TYPES, MAX_IMAGE_BYTES, validateImages } from '@shared/images'
 import PlanCard from '@/components/PlanCard'
 import ProjectPicker from '@/components/ProjectPicker'
@@ -8,6 +9,7 @@ import { useStore } from '@/lib/store'
 import { formatSkillBlock } from '@/lib/skillBlock'
 import { skillLabel, skillDesc } from '@/lib/skillDisplay'
 import { skillInitial, skillTone } from '@/lib/skillTone'
+import { PlatformIcon, platformAccent } from '@/lib/platforms'
 import { L, useLang } from '@/lib/i18n'
 
 const phaseOf = (lang: Lang, phase: Phase): string => {
@@ -80,6 +82,11 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
   const setActiveSkill = useStore((s) => s.setActiveSkill)
   const importSkills = useStore((s) => s.importSkills)
   const openSettingsTab = useStore((s) => s.openSettingsTab)
+  const integrations = useStore((s) => s.integrations)
+  const sessionConnectors = useStore((s) => s.sessionConnectors)
+  const setSessionConnectors = useStore((s) => s.setSessionConnectors)
+  const connected = integrations.filter((x) => x.status === 'connected')
+  const enabledCount = connected.filter((c) => isConnectorEnabled(sessionConnectors, c.id)).length
 
   const [text, setText] = useState('')
   const [images, setImages] = useState<PendingImage[]>([])
@@ -92,6 +99,7 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
   const [reading, setReading] = useState(0)
   const [slash, setSlash] = useState<string | null>(null)
   const [slashActive, setSlashActive] = useState(0)
+  const [connectorsOpen, setConnectorsOpen] = useState(false)
 
   const readingRef = useRef(0)
   const submitting = useRef(false)
@@ -100,6 +108,7 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const ta = useRef<HTMLTextAreaElement>(null)
   const menuWrap = useRef<HTMLDivElement>(null)
+  const connectorsWrap = useRef<HTMLDivElement>(null)
 
   const vision = useMemo(() => {
     if (!defaultModel) return true
@@ -145,6 +154,14 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
     setSkillQuery('')
   }
 
+  const toggleConnector = (id: IntegrationId) => {
+    const base = (sessionConnectors ?? connected.map((c) => c.id)).filter((x) => connected.some((c) => c.id === x))
+    const next = base.includes(id) ? base.filter((x) => x !== id) : [...base, id]
+    void setSessionConnectors(next).catch((e) =>
+      notify(L(lang, `تعذّر حفظ اختيار الموصلات: ${(e as Error).message}`, `Could not save the connector selection: ${(e as Error).message}`), 'error')
+    )
+  }
+
   const updateText = (value: string) => {
     setText(value)
     saveDraft(sessionRef.current, value)
@@ -172,6 +189,7 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
     setPickedFolder(null)
     setMenuOpen(false)
     setSlash(null)
+    setConnectorsOpen(false)
   }, [sessionId])
 
   useEffect(() => {
@@ -189,6 +207,22 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
       window.removeEventListener('keydown', onKey)
     }
   }, [menuOpen])
+
+  useEffect(() => {
+    if (!connectorsOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (!connectorsWrap.current?.contains(e.target as Node)) setConnectorsOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConnectorsOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [connectorsOpen])
 
   useLayoutEffect(() => {
     const el = ta.current
@@ -572,6 +606,7 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
               aria-expanded={menuOpen}
               disabled={noModel}
               onClick={() => {
+                setConnectorsOpen(false)
                 if (menuOpen) {
                   closeMenu()
                   return
@@ -725,6 +760,74 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
                     </button>
                   </div>
                 )}
+              </div>
+            )}
+          </div>
+
+          <div ref={connectorsWrap} className="relative">
+            <button
+              type="button"
+              className="composer-plus-btn composer-connectors-btn"
+              data-open={connectorsOpen}
+              title={L(lang, 'الموصلات المفعّلة في هذه المحادثة', 'Connectors enabled in this chat')}
+              aria-label={L(lang, 'الموصلات المفعّلة في هذه المحادثة', 'Connectors enabled in this chat')}
+              aria-expanded={connectorsOpen}
+              disabled={!sessionId}
+              onClick={() => {
+                if (connectorsOpen) {
+                  setConnectorsOpen(false)
+                  return
+                }
+                closeMenu()
+                setConnectorsOpen(true)
+              }}
+            >
+              <Plug size={15} />
+              {enabledCount > 0 && <span className="composer-count num">{enabledCount}</span>}
+            </button>
+
+            {connectorsOpen && (
+              <div className="composer-menu int-pick rise" role="dialog" aria-label={L(lang, 'موصلات هذه المحادثة', 'Connectors in this chat')}>
+                <div className="int-pick-head">
+                  <span>{L(lang, 'موصلات هذه المحادثة', 'Connectors in this chat')}</span>
+                  <span className="num">{enabledCount}/{connected.length}</span>
+                </div>
+                <div className="composer-menu-scroll">
+                  {connected.map((c) => {
+                    const on = isConnectorEnabled(sessionConnectors, c.id)
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        role="switch"
+                        aria-checked={on}
+                        className="composer-menu-item int-pick-row"
+                        onClick={() => toggleConnector(c.id)}
+                      >
+                        <span className="int-icon" style={{ color: platformAccent(c.id) }}>
+                          <PlatformIcon id={c.id} size={13} />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate font-semibold text-ink">{PLATFORMS[c.id].name[lang]}</span>
+                        <span className="int-switch" data-on={on} aria-hidden><span /></span>
+                      </button>
+                    )
+                  })}
+                  {connected.length === 0 && (
+                    <p className="int-pick-empty">{L(lang, 'لا يوجد موصل متصل بعد.', 'No connector is connected yet.')}</p>
+                  )}
+                </div>
+                <div className="composer-menu-sep" />
+                <button
+                  type="button"
+                  className="composer-menu-item"
+                  onClick={() => {
+                    setConnectorsOpen(false)
+                    useStore.getState().setOverlay('integrations')
+                  }}
+                >
+                  <span className="composer-menu-icon"><Settings2 size={12} /></span>
+                  <span className="min-w-0 flex-1">{L(lang, 'إدارة الموصلات', 'Manage connectors')}</span>
+                </button>
               </div>
             )}
           </div>

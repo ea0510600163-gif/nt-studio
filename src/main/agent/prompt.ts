@@ -1,4 +1,4 @@
-import type { ModelInfo, ProjectInfo, SessionMode, Settings, TodoItem } from '@shared/types'
+import type { IntegrationId, ModelInfo, ProjectInfo, SessionMode, Settings, TodoItem } from '@shared/types'
 import { AGENT_CORE } from './agentPrompt'
 import { cachedFingerprint, fingerprintText } from '../env/fingerprint'
 import { integrationsPromptSection } from '../integrations/hub'
@@ -37,6 +37,7 @@ interface PromptInput {
   mode?: SessionMode
   memory?: string
   display: { logical: { w: number; h: number }; physical: { w: number; h: number } }
+  integrations?: IntegrationId[] | null
 }
 
 const TODO_INLINE_CAP = 2000
@@ -74,9 +75,9 @@ Model capabilities: tools=${i.model.tools ? 'native' : 'text-protocol'}, vision=
     }
     const persona = i.settings.persona?.trim()
     if (i.memory?.trim()) parts.push(i.memory)
-    if (persona) parts.push(`# USER BRIEFING\n${persona}`)
-    const platforms = integrationsPromptSection()
+    const platforms = integrationsPromptSection(i.integrations)
     if (platforms) parts.push(platforms)
+    if (persona) parts.push(`# USER BRIEFING\n${persona}`)
     return parts.join('\n\n')
   }
 
@@ -130,8 +131,8 @@ Existing projects in workspace:
 ${list.length ? list.map((p) => `- ${p.slug} — ${p.name} (${p.stack}): ${p.description.slice(0, 110)}`).join('\n') : '(none yet)'}`)
   }
   const persona = i.settings.persona?.trim()
-  if (persona) parts.push(`# USER BRIEFING\n${persona}`)
-  const platforms = integrationsPromptSection()
+  const platforms = integrationsPromptSection(i.integrations)
   if (platforms) parts.push(platforms)
+  if (persona) parts.push(`# USER BRIEFING\n${persona}`)
   return parts.join('\n\n')
 }

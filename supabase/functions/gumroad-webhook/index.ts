@@ -1,164 +1,49 @@
-// Supabase Edge Function: gumroad-webhook
-//
-// Receives Gumroad "Ping" notifications, verifies the shared secret, applies
-// each event at most once, and moves credits through the ledger functions.
-//
-// Deploy: supabase functions deploy gumroad-webhook --no-verify-jwt
-// Gumroad Ping URL: https://<ref>.supabase.co/functions/v1/gumroad-webhook?secret=<GUMROAD_WEBHOOK_SECRET>
+import { adminClient, applySale, billingError, paymentConfigured, validSaleId } from '../_shared/billing.ts'
+import { env, json, timingSafeEqual } from '../_shared/util.ts'
 
-import { createClient } from 'npm:@supabase/supabase-js@2'
-import { env, timingSafeEqual } from '../_shared/util.ts'
+const saleEvents = new Set(['sale', 'refund', 'dispute', 'dispute_won'])
+const subscriptionEvents = new Set(['cancellation', 'subscription_updated', 'subscription_ended', 'subscription_restarted'])
 
-const PERIOD_DAYS = 31
-const GRANT_REASON = 'subscription_grant'
-
-function flag(value: string | undefined): boolean {
-  return value === 'true'
-}
-
-Deno.serve(async (req: Request): Promise<Response> => {
-  if (req.method !== 'POST') return new Response('ok')
-
-  const url = new URL(req.url)
-  const secret = env('GUMROAD_WEBHOOK_SECRET')
-  if (!secret || !timingSafeEqual(url.searchParams.get('secret') ?? '', secret)) {
-    return new Response('unauthorized', { status: 401 })
+Deno.serve(async (req) => {
+  if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
+  if (!paymentConfigured()) return json({ error: 'billing_unavailable' }, 503)
+  if (!timingSafeEqual(new URL(req.url).searchParams.get('secret') ?? '', env('GUMROAD_WEBHOOK_SECRET'))) {
+    return json({ error: 'unauthorized' }, 401)
   }
 
-  const form = await req.formData().catch(() => null)
-  if (!form) return new Response('bad request', { status: 400 })
-  const e: Record<string, string> = {}
-  for (const [k, v] of form) e[k] = typeof v === 'string' ? v : ''
-
-  const admin = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), {
-    auth: { persistSession: false }
-  })
-
-  const saleId = e.sale_id || e.order_number || ''
-  if (!saleId) return new Response('ok')
-
-  const refunded = flag(e.refunded)
-  const disputed = flag(e.disputed) || flag(e.chargeback)
-  const cancelled = flag(e.cancelled) || flag(e.ended)
-  const renewal = flag(e.is_recurring_charge)
-  const kind = refunded ? 'refund' : disputed ? 'dispute' : cancelled ? 'cancel' : renewal ? 'renewal' : 'sale'
-  const eventId = `${saleId}:${kind}`
-
-  // Idempotency: a retried event is ignored unless a previous attempt failed.
-  const { data: existing } = await admin.from('gumroad_events').select('status').eq('id', eventId).maybeSingle()
-  if (existing) {
-    if (existing.status !== 'failed') return new Response('ok')
-    await admin.from('gumroad_events').delete().eq('id', eventId)
+  const type = req.headers.get('content-type') ?? ''
+  if (!type.startsWith('application/x-www-form-urlencoded')) return json({ error: 'invalid_content_type' }, 415)
+  if (Number(req.headers.get('content-length')) > 32_768) return json({ error: 'request_too_large' }, 413)
+  const content = await req.text()
+  if (content.length > 32_768) return json({ error: 'request_too_large' }, 413)
+  const event = new URLSearchParams(content)
+  if (event.get('test') === 'true' || event.get('is_test') === 'true' || event.get('is_test_purchase') === 'true') {
+    return json({ status: 'test_ignored' })
   }
+  const resource = event.get('resource_name') || 'sale'
 
-  const { error: insertError } = await admin.from('gumroad_events').insert({ id: eventId, event: e, status: 'failed' })
-  if (insertError) return new Response('storage error', { status: 500 })
-
-  const finish = async (status: 'processed' | 'orphan' | 'ignored', note?: string) => {
-    await admin.from('gumroad_events').update({ status, note }).eq('id', eventId)
-    return new Response('ok')
-  }
-
-  const productId = e.product_id ?? ''
-  const { data: plan } = await admin
-    .from('plans')
-    .select('id, credits')
-    .eq('gumroad_product_id', productId)
-    .eq('active', true)
-    .maybeSingle()
-
-  const email = (e.email ?? '').trim().toLowerCase()
-  const { data: profile } = email
-    ? await admin.from('profiles').select('user_id').ilike('email', email).limit(1).maybeSingle()
-    : { data: null }
-
-  if (!plan || !profile) return finish('orphan', !plan ? 'unknown_product' : 'unknown_email')
-
-  const userId = profile.user_id as string
-  const subscriptionId = e.subscription_id || null
-  const periodEnd = new Date(Date.now() + PERIOD_DAYS * 86_400_000).toISOString()
-
-  if (kind === 'sale' || kind === 'renewal') {
-    await admin
-      .from('profiles')
-      .update({ plan_id: plan.id, subscription_status: 'active', current_period_end: periodEnd })
-      .eq('user_id', userId)
-
-    if (subscriptionId) {
-      await admin.from('subscriptions').upsert(
-        {
-          user_id: userId,
-          plan_id: plan.id,
-          gumroad_subscription_id: subscriptionId,
-          gumroad_sale_id: saleId,
-          status: 'active',
-          current_period_end: periodEnd
-        },
-        { onConflict: 'gumroad_subscription_id' }
-      )
-    } else {
-      await admin.from('subscriptions').insert({
-        user_id: userId,
-        plan_id: plan.id,
-        gumroad_sale_id: saleId,
-        status: 'active',
-        current_period_end: periodEnd
-      })
+  try {
+    const admin = adminClient()
+    if (saleEvents.has(resource)) {
+      const sale = event.get('sale_id')
+      if (!validSaleId(sale)) return json({ error: 'missing_sale_id' }, 400)
+      const result = await applySale(admin, sale)
+      if (result.status === 'unverified') return json({ error: 'sale_not_verified' }, 503)
+      return json(result)
     }
+    if (!subscriptionEvents.has(resource)) return json({ status: 'ignored' })
 
-    // Rollover ceiling: a wallet never stacks more than two months of the plan.
-    await admin.rpc('grant_credits', {
-      p_user: userId,
-      p_amount: plan.credits,
-      p_reason: GRANT_REASON,
-      p_ref: saleId,
-      p_meta: { source: 'gumroad', product_id: productId, subscription_id: subscriptionId, renewal },
-      p_cap: plan.credits * 2
-    })
-
-    return finish('processed')
+    const subscription = event.get('subscription_id')
+    if (!validSaleId(subscription)) return json({ error: 'missing_subscription_id' }, 400)
+    const { data, error } = await admin.from('gumroad_payments').select('sale_id')
+      .eq('subscription_id', subscription).order('paid_at', { ascending: false })
+      .order('sale_id', { ascending: false }).limit(1).maybeSingle()
+    if (error) throw new Error('billing_subscription_lookup_failed')
+    if (!data) return json({ status: 'no_recorded_payment' })
+    const result = await applySale(admin, data.sale_id)
+    if (result.status === 'unverified') return json({ error: 'sale_not_verified' }, 503)
+    return json(result)
+  } catch (error) {
+    return billingError(error)
   }
-
-  if (kind === 'cancel') {
-    await admin.from('profiles').update({ subscription_status: 'cancelled' }).eq('user_id', userId)
-    if (subscriptionId) {
-      await admin
-        .from('subscriptions')
-        .update({ status: 'cancelled', cancelled_at: new Date().toISOString() })
-        .eq('gumroad_subscription_id', subscriptionId)
-    }
-    return finish('processed')
-  }
-
-  // Refund / chargeback: take back exactly what this sale granted.
-  const { data: granted } = await admin
-    .from('credit_ledger')
-    .select('delta')
-    .eq('user_id', userId)
-    .eq('reason', GRANT_REASON)
-    .eq('ref', saleId)
-    .maybeSingle()
-
-  if (granted?.delta) {
-    await admin.rpc('grant_credits', {
-      p_user: userId,
-      p_amount: -granted.delta,
-      p_reason: kind === 'refund' ? 'refund_clawback' : 'dispute_clawback',
-      p_ref: saleId,
-      p_meta: { source: 'gumroad', product_id: productId }
-    })
-  }
-
-  await admin
-    .from('profiles')
-    .update({ subscription_status: kind === 'refund' ? 'refunded' : 'disputed' })
-    .eq('user_id', userId)
-  if (subscriptionId) {
-    await admin
-      .from('subscriptions')
-      .update({ status: kind === 'refund' ? 'refunded' : 'disputed' })
-      .eq('gumroad_subscription_id', subscriptionId)
-  }
-
-  return finish('processed')
 })

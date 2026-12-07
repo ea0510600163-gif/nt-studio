@@ -1,197 +1,92 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>NT Studio — الباقات والاشتراك</title>
-    <meta
-      name="description"
-      content="باقات NT Studio الشهرية ورصيد الكريدت. كل حساب جديد يبدأ بـ 100 كريدت مجانية."
-    />
-    <link
-      rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231d1d1d'/%3E%3Ctext x='32' y='42' font-family='Arial' font-size='26' font-weight='700' fill='%23f0f0f0' text-anchor='middle'%3ENT%3C/text%3E%3C/svg%3E"
-    />
-    <link rel="stylesheet" href="styles.css" />
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://odtsddwvillhlzrvsvqt.supabase.co; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+    <meta name="theme-color" content="#111411">
+    <title>NT Studio — بيئة عمل بالذكاء الاصطناعي على Windows</title>
+    <meta name="description" content="NT Studio مساحة عمل على Windows تجمع البرمجة والمحادثة والملفات والطرفية والمعاينة. جرّب مدار برصيد ترحيبي قدره 100 كريدت للحسابات المؤهلة.">
+    <link rel="canonical" href="https://ea0510600163-gif.github.io/nt-studio-billing/">
+    <link rel="icon" href="./assets/icon.png">
+    <link rel="sitemap" type="application/xml" href="./sitemap.xml">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="NT Studio">
+    <meta property="og:title" content="NT Studio — بيئة عمل بالذكاء الاصطناعي على Windows">
+    <meta property="og:description" content="البرمجة، الملفات والطرفية والمعاينة في مساحة عمل واحدة.">
+    <meta property="og:image" content="https://ea0510600163-gif.github.io/nt-studio-billing/assets/madar-cover.jpg">
+    <link rel="stylesheet" href="./styles.css">
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"NT Studio","description":"بيئة عمل بالذكاء الاصطناعي على Windows","applicationCategory":"DeveloperApplication","operatingSystem":"Windows 10, Windows 11","url":"https://ea0510600163-gif.github.io/nt-studio-billing/"}</script>
   </head>
   <body>
-    <div class="aurora" aria-hidden="true"></div>
-    <div class="grid-veil" aria-hidden="true"></div>
-
-    <header class="topbar">
-      <a class="brand" href="#top" aria-label="NT Studio">
-        <span class="brand-mark" aria-hidden="true">NT</span>
-        <span class="brand-name">NT Studio</span>
-      </a>
-      <nav class="topnav" aria-label="التنقل الرئيسي">
-        <a href="#plans">الباقات</a>
-        <a href="#credits">الرصيد</a>
-        <a href="#faq">الأسئلة الشائعة</a>
+    <header class="bar wrap">
+      <a href="./" class="brand" aria-label="NT Studio"><img class="mark" src="./assets/icon.png" width="32" height="32" alt="">NT Studio</a>
+      <nav aria-label="التنقل الرئيسي" data-label="nav">
+        <a href="#features" data-text="features">الإمكانات</a>
+        <a href="./plans.html" data-text="plans" data-local-link>الباقات</a>
+        <a href="./download.html" data-text="downloadPage" data-local-link>التحميل</a>
       </nav>
-      <a class="ghost-btn" href="#plans">ابدأ الآن</a>
+      <a href="./sign-in.html" class="button secondary nav-account" data-text="signIn" data-local-link>تسجيل الدخول</a>
+      <button class="language" id="language" type="button" lang="en" aria-label="English">EN</button>
     </header>
-
-    <main id="top">
-      <section class="hero">
-        <span class="eyebrow"><span class="pulse-dot" aria-hidden="true"></span> نموذج NT Studio المدمج</span>
-        <h1>
-          اشترك، ويكون لك
-          <span class="grad">رصيد يشتغل معك</span>
-          في كل محادثة.
-        </h1>
-        <p class="lede">
-          اختر الباقة المناسبة لك. يُضاف الرصيد إلى حسابك تلقائياً بعد الدفع،
-          ويُخصم حسب استخدامك الفعلي.
-        </p>
-        <div class="hero-actions">
-          <a class="primary-btn" href="#plans">اختر باقتك</a>
-          <a class="link-btn" href="#credits">كيف يعمل الرصيد؟</a>
-        </div>
-        <div class="gift-badge">
-          <span class="gift-icon" aria-hidden="true">100</span>
-          100 كريدت مجانية عند إنشاء حساب جديد
-        </div>
-      </section>
-
-      <section id="plans" class="plans">
-        <div class="section-head reveal">
-          <h2>الباقات</h2>
-          <p>كل الباقات شهرية، والرصيد يبقى في حسابك حتى لو ألغيت.</p>
-        </div>
-
-        <div class="plan-grid">
-          <article class="plan reveal" data-plan-card="starter">
-            <header class="plan-head">
-              <h3>Starter</h3>
-              <span class="credits-pill">1,000 كريدت</span>
-            </header>
-            <div class="price">
-              <span class="amount">2.99<span class="currency">$</span></span>
-              <span class="period">شهرياً</span>
-            </div>
-            <p class="plan-note">بداية مناسبة للاستخدام اليومي الخفيف.</p>
-            <ul class="features">
-              <li>النموذج المدمج باسم NT Studio</li>
-              <li>1,000 كريدت تتجدد شهرياً</li>
-              <li>ترحيل الرصيد المتبقي</li>
-              <li>إلغاء في أي وقت</li>
-            </ul>
-            <a class="plan-btn" data-plan="starter" href="#plans">اشترك في Starter</a>
-          </article>
-
-          <article class="plan plan-featured reveal" data-plan-card="plus">
-            <span class="ribbon">الأكثر اختياراً</span>
-            <header class="plan-head">
-              <h3>Plus</h3>
-              <span class="credits-pill">2,500 كريدت</span>
-            </header>
-            <div class="price">
-              <span class="amount">5.99<span class="currency">$</span></span>
-              <span class="period">شهرياً</span>
-            </div>
-            <p class="plan-note">توازن بين السعر والرصيد للاستخدام المنتظم.</p>
-            <ul class="features">
-              <li>النموذج المدمج باسم NT Studio</li>
-              <li>2,500 كريدت تتجدد شهرياً</li>
-              <li>ترحيل الرصيد المتبقي</li>
-              <li>إلغاء في أي وقت</li>
-            </ul>
-            <a class="plan-btn plan-btn--primary" data-plan="plus" href="#plans">اشترك في Plus</a>
-          </article>
-
-          <article class="plan reveal" data-plan-card="pro">
-            <span class="value-tag">أفضل قيمة للكريدت</span>
-            <header class="plan-head">
-              <h3>Pro</h3>
-              <span class="credits-pill">5,500 كريدت</span>
-            </header>
-            <div class="price">
-              <span class="amount">9.99<span class="currency">$</span></span>
-              <span class="period">شهرياً</span>
-            </div>
-            <p class="plan-note">أقصى رصيد لمن يستخدم النموذج كثيراً.</p>
-            <ul class="features">
-              <li>النموذج المدمج باسم NT Studio</li>
-              <li>5,500 كريدت تتجدد شهرياً</li>
-              <li>ترحيل الرصيد المتبقي</li>
-              <li>إلغاء في أي وقت</li>
-            </ul>
-            <a class="plan-btn" data-plan="pro" href="#plans">اشترك في Pro</a>
-          </article>
-        </div>
-
-        <p class="plans-foot reveal">
-          الدفع آمن عبر Gumroad. يُضاف الرصيد تلقائياً إلى حسابك بعد إتمام الدفع.
-        </p>
-      </section>
-
-      <section id="credits" class="credits">
-        <div class="section-head reveal">
-          <h2>كيف يعمل الرصيد؟</h2>
-          <p>بسيط وشفاف: تدفع مقابل ما تستخدمه فقط.</p>
-        </div>
-        <div class="steps">
-          <div class="step reveal">
-            <span class="step-num">01</span>
-            <h3>اشترك</h3>
-            <p>اختر باقتك، ويُضاف رصيد الكريدت إلى حسابك مباشرة بعد الدفع.</p>
-          </div>
-          <div class="step reveal">
-            <span class="step-num">02</span>
-            <h3>استخدم النموذج</h3>
-            <p>اكتب في NT Studio كالعادة. يُخصم من رصيدك حسب التوكنات الفعلية لكل طلب.</p>
-          </div>
-          <div class="step reveal">
-            <span class="step-num">03</span>
-            <h3>احتفظ بالمتبقي</h3>
-            <p>الرصيد غير المستخدم يبقى في حسابك ويترحل معك، حتى لو أوقفت الاشتراك.</p>
+    <main class="wrap">
+      <section class="hero home-hero">
+        <div class="hero-copy">
+          <p class="model" data-text="platform">بيئة عمل للذكاء الاصطناعي على Windows</p>
+          <h1 data-text="headline">من أول فكرة إلى آخر فحص.</h1>
+          <p class="lede" data-text="intro">افتح مشروعك، صف ما تريد بناءه، وتابع تعديل الملفات وتشغيل الأوامر ومعاينة النتيجة في مساحة عمل واحدة.</p>
+          <div class="site-actions">
+            <a class="button primary" href="https://github.com/ea0510600163-gif/nt-studio-billing/releases/download/v1.0.1/NT-Studio-Setup-1.0.1.exe" data-text="download">تحميل لنظام Windows</a>
+            <a class="button secondary" href="./plans.html" data-text="plans" data-local-link>الباقات</a>
           </div>
         </div>
-      </section>
-
-      <section id="faq" class="faq">
-        <div class="section-head reveal">
-          <h2>الأسئلة الشائعة</h2>
+        <div class="workflow-panel" aria-labelledby="workflow-title">
+          <div class="workflow-head">
+            <span class="brand">NT Studio</span>
+            <span id="workflow-title" data-text="example">مثال على سير العمل</span>
+          </div>
+          <p class="workflow-prompt" data-text="prompt">افحص المشروع، شغّل الاختبارات، ثم افتح المعاينة.</p>
+          <ol class="workflow-steps">
+            <li><span class="workflow-dot"></span><span data-text="step1">قراءة ملفات المشروع</span><kbd>files</kbd></li>
+            <li><span class="workflow-dot"></span><span data-text="step2">تشغيل الاختبارات وعرض النتيجة</span><kbd>terminal</kbd></li>
+            <li><span class="workflow-dot"></span><span data-text="step3">فتح المعاينة في الاستوديو</span><kbd>preview</kbd></li>
+          </ol>
         </div>
-        <div class="faq-list reveal">
-          <details>
-            <summary>هل الرصيد ينتهي؟</summary>
-            <p>لا. الرصيد يبقى في حسابك ويُستخدم متى شئت، مع سقف ترحيل يساوي ضعف باقة الشهر.</p>
-          </details>
-          <details>
-            <summary>هل أحتاج مفتاح API؟</summary>
-            <p>لا. النموذج مدمج في التطبيق باسم NT Studio، ولا تحتاج أي إعداد.</p>
-          </details>
-          <details>
-            <summary>كيف ألغي الاشتراك؟</summary>
-            <p>من حسابك في Gumroad في أي وقت. يتوقف التجديد، ويبقى الرصيد المتبقي لك.</p>
-          </details>
-          <details>
-            <summary>كيف يصل الرصيد بعد الدفع؟</summary>
-            <p>تلقائياً خلال لحظات من إتمام الدفع. وإذا دفعته ببريد مختلف، فعّل الشراء بمفتاح الترخيص داخل التطبيق.</p>
-          </details>
-          <details>
-            <summary>ما هو الكريدت بالضبط؟</summary>
-            <p>وحدة قياس استهلاك النموذج. تُحسب من عدد التوكنات في كل طلب، إدخالاً وإخراجاً، فتدفع مقابل استخدامك الفعلي فقط.</p>
-          </details>
+      </section>
+      <section class="features" id="features" aria-labelledby="feature-title">
+        <header class="section-head">
+          <h2 id="feature-title" data-text="featureTitle">أدواتك الأساسية في متناولك</h2>
+        </header>
+        <div class="feature-grid">
+          <article>
+            <strong class="feature-icon" aria-hidden="true">{ }</strong>
+            <h3 data-text="coding">تطوير المشروع</h3>
+            <p data-text="codingBody">راجع الملفات والتغييرات، وشغّل المشروع والاختبارات من الطرفية.</p>
+          </article>
+          <article>
+            <strong class="feature-icon" aria-hidden="true">◉</strong>
+            <h3 data-text="control">معاينة وتحكّم</h3>
+            <p data-text="controlBody">شاهد النتيجة فورًا، وراقب عمل المساعد على سطح المكتب وتدخّل عند الحاجة.</p>
+          </article>
+          <article>
+            <strong class="feature-icon" aria-hidden="true">↔</strong>
+            <h3 data-text="providers">مرونة في اختيار النموذج</h3>
+            <p data-text="providersBody">اختر مدار عند توفره، أو أضف مزوّد النموذج الذي تستخدمه بمفتاحك.</p>
+          </article>
+        </div>
+      </section>
+      <section class="welcome-panel" aria-labelledby="welcome-title">
+        <img src="./assets/madar-cover.jpg" width="1672" height="941" loading="lazy" alt="MADAR · NT Studio">
+        <div class="welcome-copy">
+          <p class="model" data-text="builtIn">مدار · النموذج المدمج</p>
+          <h2 id="welcome-title" data-text="welcomeTitle">ابدأ بـ100 كريدت ترحيبية</h2>
+          <p data-text="welcomeBody">عرض الإطلاق للحسابات الجديدة المؤهلة بعد التحقق. تابع حالة الاشتراكات في صفحة الباقات.</p>
+          <a href="./plans.html" class="button primary" data-text="plans" data-local-link>الباقات</a>
         </div>
       </section>
     </main>
-
-    <footer class="footer">
-      <div class="brand brand--footer">
-        <span class="brand-mark" aria-hidden="true">NT</span>
-        <span class="brand-name">NT Studio</span>
-      </div>
-      <p>© 2026 NT Studio. جميع الحقوق محفوظة.</p>
-      <div class="footer-links">
-        <a href="https://eyamy.gumroad.com" target="_blank" rel="noreferrer">متجر Gumroad</a>
-        <a href="#plans">الباقات</a>
-        <a href="#faq">الأسئلة الشائعة</a>
-      </div>
-    </footer>
-
-    <div class="toast" role="status" aria-live="polite"></div>
-    <script src="app.js"></script>
+    <footer class="footer wrap"><span>NT Studio</span><a href="https://github.com/ea0510600163-gif/nt-studio" rel="noreferrer">GitHub</a></footer>
+    <script type="module" src="./home.js"></script>
   </body>
 </html>

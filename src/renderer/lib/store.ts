@@ -7,7 +7,7 @@ import { isEnglish } from './lang'
 
 export type Tab = 'preview' | 'code' | 'terminal' | 'log'
 type Overlay = null | 'projects' | 'settings' | 'provider' | 'sessions' | 'integrations'
-export type SettingsTab = 'providers' | 'prompts' | 'skills' | 'system'
+export type SettingsTab = 'providers' | 'prompts' | 'skills' | 'subscription' | 'system'
 
 export interface LogEntry {
   id: number
@@ -33,6 +33,7 @@ interface State {
   projects: ProjectRow[]
   integrations: IntegrationState[]
   sessionId: string | null
+  sessionConnectors: IntegrationId[] | null
   project: ProjectInfo | null
   items: ChatItem[]
   plan: TodoItem[]
@@ -55,6 +56,7 @@ interface State {
   studioSessionId: string | null
   agentSessionId: string | null
   setMode(m: SessionMode): Promise<void>
+  setSessionConnectors(ids: IntegrationId[]): Promise<void>
   bind(): () => void
   bootstrap(): Promise<void>
   refreshProviders(): Promise<void>
@@ -62,6 +64,7 @@ interface State {
   refreshIntegrations(): Promise<void>
   connectIntegration(id: IntegrationId): Promise<void>
   submitIntegrationToken(id: IntegrationId, token: string): Promise<void>
+  submitIntegrationClient(id: IntegrationId, clientId: string, clientSecret: string): Promise<void>
   cancelIntegration(id: IntegrationId): Promise<void>
   disconnectIntegration(id: IntegrationId): Promise<void>
   refreshIntegration(id: IntegrationId): Promise<void>
@@ -143,6 +146,7 @@ export const useStore = create<State>((set, get) => ({
   projects: [],
   integrations: [],
   sessionId: null,
+  sessionConnectors: null,
   project: null,
   items: [],
   plan: [],
@@ -166,7 +170,6 @@ export const useStore = create<State>((set, get) => ({
     logicalHeight: 720,
     activeWindowTitle: '',
     activeWindowProcess: '',
-    studioMinimized: false,
     stuck: null
   },
   tab: 'preview',
@@ -249,6 +252,9 @@ export const useStore = create<State>((set, get) => ({
   async submitIntegrationToken(id, token) {
     set({ integrations: await window.nt.integrations.submitToken(id, token) })
   },
+  async submitIntegrationClient(id, clientId, clientSecret) {
+    set({ integrations: await window.nt.integrations.submitClient(id, clientId, clientSecret) })
+  },
   async cancelIntegration(id) {
     set({ integrations: await window.nt.integrations.cancel(id) })
   },
@@ -301,6 +307,7 @@ export const useStore = create<State>((set, get) => ({
     const slot = l.session.mode === 'agent' ? { agentSessionId: l.session.id } : { studioSessionId: l.session.id }
     set({
       sessionId: l.session.id,
+      sessionConnectors: l.session.integrations ?? null,
       project: l.project,
       items: l.items,
       plan: l.plan,
@@ -313,6 +320,13 @@ export const useStore = create<State>((set, get) => ({
       log: [],
       ...slot
     })
+  },
+
+  async setSessionConnectors(ids) {
+    const { sessionId } = get()
+    if (!sessionId) return
+    const info = await window.nt.sessions.setIntegrations(sessionId, ids)
+    if (get().sessionId === sessionId) set({ sessionConnectors: info.integrations ?? null })
   },
 
   async setMode(m) {

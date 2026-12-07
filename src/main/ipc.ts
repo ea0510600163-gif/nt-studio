@@ -14,7 +14,7 @@ import { AGENT_CORE } from './agent/agentPrompt'
 import { CORE } from './agent/prompt'
 import { Session, allLive, createSession, deleteAllSessions, deleteSessionsForProject, getSession, latestSessionForProject, listSessions, openOrCreate, pruneEmptySessions } from './agent/session'
 import { deleteSkill, importSkillFile, listSkills, saveSkill } from './agent/skills'
-import { cancelIntegration, connectIntegration, disconnectIntegration, listIntegrations, refreshIntegration, submitIntegrationToken } from './integrations/hub'
+import { cancelIntegration, connectIntegration, disconnectIntegration, listIntegrations, refreshIntegration, submitIntegrationClient, submitIntegrationToken } from './integrations/hub'
 import { callLlm, fetchModelList } from './providers/llm'
 import { preview } from './preview/index'
 import { desktopController } from './desktop/controller'
@@ -76,10 +76,24 @@ export function registerIpc() {
       return false
     }
   }
+  const fromHud = (e: Electron.IpcMainInvokeEvent): boolean => {
+    try {
+      return floatingHud.owns(e.sender)
+    } catch {
+      return false
+    }
+  }
   const h = (channel: string, fn: (...a: any[]) => unknown, studioOnly = true) => {
     if (ipcMain.listenerCount(channel)) throw new Error(`القناة مسجَّلة مسبقاً: ${channel}`)
     ipcMain.handle(channel, (e, ...args) => {
       if (!fromStudio(e) && (studioOnly || !fromPane(e))) throw new Error('مصدر غير موثوق')
+      return fn(e, ...args)
+    })
+  }
+  const hHud = (channel: string, fn: (...a: any[]) => unknown) => {
+    if (ipcMain.listenerCount(channel)) throw new Error(`القناة مسجَّلة مسبقاً: ${channel}`)
+    ipcMain.handle(channel, (e, ...args) => {
+      if (!fromHud(e)) throw new Error('مصدر غير موثوق')
       return fn(e, ...args)
     })
   }
@@ -227,6 +241,13 @@ export function registerIpc() {
   h('sessions:load', (_e, id: string) => loaded(sessionFor(id)))
   h('sessions:list', () => listSessions())
   h('sessions:deleteAll', () => deleteAllSessions())
+  h('sessions:integrations', (_e, id: string, ids: unknown) => {
+    const s = sessionFor(id)
+    const list = Array.isArray(ids) ? [...new Set(ids.filter(isIntegrationId))] : []
+    s.integrations = list
+    s.save()
+    return s.info()
+  })
 
   h('agent:send', (_e, id: string, text: string, model?: ModelRef, images?: ImageAttachment[]) => {
     const s = sessionFor(id)
@@ -302,6 +323,7 @@ export function registerIpc() {
   h('integrations:list', () => listIntegrations())
   h('integrations:connect', (_e, id: unknown) => connectIntegration(integrationId(id)))
   h('integrations:token', (_e, id: unknown, token: unknown) => submitIntegrationToken(integrationId(id), String(token ?? '')))
+  h('integrations:client', (_e, id: unknown, clientId: unknown, clientSecret: unknown) => submitIntegrationClient(integrationId(id), String(clientId ?? ''), String(clientSecret ?? '')))
   h('integrations:cancel', (_e, id: unknown) => cancelIntegration(integrationId(id)))
   h('integrations:disconnect', (_e, id: unknown) => disconnectIntegration(integrationId(id)))
   h('integrations:refresh', (_e, id: unknown) => refreshIntegration(integrationId(id)))
@@ -333,6 +355,12 @@ export function registerIpc() {
 
   h('computer:state', () => desktopController.snapshot())
   h('computer:control', (_e, action: ComputerControlAction, sessionId?: string) => desktopController.control(action, sessionId))
+
+  hHud('hud:payload', () => floatingHud.payload())
+  hHud('hud:setExpanded', (_e, expanded: boolean) => floatingHud.setExpanded(expanded))
+  hHud('hud:control', (_e, action: ComputerControlAction) => {
+    floatingHud.command(action)
+  })
 
   h('window:minimize', () => own()?.minimize())
   h('window:toggleMaximize', () => {

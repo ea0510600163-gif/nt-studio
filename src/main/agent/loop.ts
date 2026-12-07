@@ -3,6 +3,8 @@ import { compactAtThreshold, FALLBACK_ATTEMPTS, IDLE_MS_PATIENT, LIMITS, PRIMARY
 import { send } from '../bus'
 import { log, redact } from '../logger'
 import { isLocalBaseUrl } from '../../shared/trusted'
+import { PLATFORMS, isConnectorEnabled } from '@shared/integrations'
+import { integrationToolEntry } from '../integrations/toolIndex'
 import { callLlm } from '../providers/llm'
 import { withRetry } from '../providers/retry'
 import { Block, LlmError, LlmResult, Msg, ToolSchema } from '../providers/types'
@@ -109,11 +111,13 @@ function clipInput(v: unknown, max = 1200, depth = 0): unknown {
 
 async function runOne(s: Session, use: Extract<Block, { type: 'tool_use' }>, ctx: ToolContext): Promise<ToolResult> {
   const tool = getTool(use.name)
+  const connector = integrationToolEntry(use.name)
   const started = Date.now()
   emit({ t: 'tool_start', sessionId: s.id, callId: use.id, name: use.name, input: clipInput(use.input) })
   let res: ToolResult
   if (use.name === SYNTHETIC_TOOL) res = { content: `استدعاء أداة غير صالح: ${use.input?.__parse_error ?? ''}\nصيغة JSON الصحيحة مطلوبة لتنفيذ أي أداة.`, isError: true }
-  else if (!tool) res = { content: `الأداة "${use.name}" غير متاحة. المتاح: ${allTools().map((t) => t.name).join(', ')}`, isError: true }
+  else if (connector && !isConnectorEnabled(s.integrations, connector.platform)) res = { content: `الموصل «${PLATFORMS[connector.platform].name.ar}» غير مفعّل في هذه المحادثة. فعّله من قائمة الموصلات في صندوق الكتابة ثم أعد المحاولة.`, isError: true }
+  else if (!tool) res = { content: `الأداة "${use.name}" غير متاحة. المتاح: ${allTools(s.integrations).map((t) => t.name).join(', ')}`, isError: true }
   else res = await executeTool(tool, use.input, ctx, use.id)
   res = { ...res, content: redact(clip(res.content, LIMITS.toolOutputChars)) }
   const ms = Date.now() - started
@@ -273,7 +277,8 @@ async function llmTurn(s: Session, a: Active, system: string, schemas: ToolSchem
         model: a.current.model,
         mode: s.mode,
         memory: memoryFor(s),
-        display: desktopController.displayFacts()
+        display: desktopController.displayFacts(),
+        integrations: s.integrations
       })
       return await attemptWith(a.current, FALLBACK_ATTEMPTS)
     }
@@ -454,7 +459,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
   try {
     for (let step = 1; ; step++) {
       if (signal.aborted) throw abortError()
-      if (s.mode === 'agent') {
+      if (desktopController.ownsSession(s.id)) {
         await desktopController.waitWhilePaused(signal)
         if (signal.aborted) throw abortError()
         if (desktopController.consumeTakeoverReturned()) {
@@ -472,18 +477,16 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
           }
           persistPush(s, [{ role: 'user', origin: 'system', content: takeoverBlocks }])
         }
-        if (desktopController.ownsSession(s.id)) {
-          desktopController.incrementStep()
-          desktopController.setStatus('thinking')
-        }
+        desktopController.incrementStep()
+        desktopController.setStatus('thinking')
       }
       s.cumulativeSteps++
       enforceRunBudget(s, settings, step, runStartedAt)
       drainPending(s)
-      const toolSchemas = toSchemas(allTools())
+      const toolSchemas = toSchemas(allTools(s.integrations))
       const toolsChars = JSON.stringify(toolSchemas).length
 
-      let system = await buildSystemPrompt({ settings, project: s.project, plan: s.plan, model: active.current.model, mode: s.mode, memory: memoryFor(s), display: desktopController.displayFacts() })
+      let system = await buildSystemPrompt({ settings, project: s.project, plan: s.plan, model: active.current.model, mode: s.mode, memory: memoryFor(s), display: desktopController.displayFacts(), integrations: s.integrations })
       let trimmed = dropStaleImages(s.messages)
       trimmed = shrinkOld(s.messages) || trimmed
       let tokens = estimateTokens(system, s.messages, toolsChars)
@@ -496,7 +499,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
           trimmed = shrinkOld(s.messages, 4, true) || trimmed
           emit({ t: 'notice', sessionId: s.id, level: 'warn', text: 'تعذّر تلخيص السياق؛ قُلّصت الرسائل القديمة بقوة بدلاً من ذلك.' })
         }
-        system = await buildSystemPrompt({ settings, project: s.project, plan: s.plan, model: active.current.model, mode: s.mode, memory: memoryFor(s), display: desktopController.displayFacts() })
+        system = await buildSystemPrompt({ settings, project: s.project, plan: s.plan, model: active.current.model, mode: s.mode, memory: memoryFor(s), display: desktopController.displayFacts(), integrations: s.integrations })
         tokens = estimateTokens(system, s.messages, toolsChars)
       }
 
@@ -513,7 +516,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
             shrinkOld(s.messages, 4, true)
             emit({ t: 'notice', sessionId: s.id, level: 'warn', text: 'فشل تلخيص السياق؛ قُلّص السجل بقوة قبل إعادة المحاولة.' })
           }
-          system = await buildSystemPrompt({ settings, project: s.project, plan: s.plan, model: active.current.model, mode: s.mode, memory: memoryFor(s), display: desktopController.displayFacts() })
+          system = await buildSystemPrompt({ settings, project: s.project, plan: s.plan, model: active.current.model, mode: s.mode, memory: memoryFor(s), display: desktopController.displayFacts(), integrations: s.integrations })
           result = await llmTurn(s, active, system, toolSchemas, signal)
         } else throw e
       }
@@ -632,13 +635,11 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
     s.asks.clear()
     for (const resolve of pendingAsks) resolve('')
     s.save()
-    if (s.mode === 'agent') {
-      desktopController.endSession(reason)
-      if (reason === 'done' && s.memory?.goal) {
-        try {
-          recordTaskOutcome(s.memory.goal, lastAssistantText(s), s.memory.files.map((f) => f.path))
-        } catch {}
-      }
+    desktopController.endSession(s.id, reason)
+    if (s.mode === 'agent' && reason === 'done' && s.memory?.goal) {
+      try {
+        recordTaskOutcome(s.memory.goal, lastAssistantText(s), s.memory.files.map((f) => f.path))
+      } catch {}
     }
     if (reason === 'done' && s.project) void checkpoint(s.project.dir, 'نهاية المهمة').catch(() => {})
     emit({ t: 'status', sessionId: s.id, phase: 'idle' })

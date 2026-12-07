@@ -7,6 +7,7 @@ import type {
   ComputerState,
   DeviceKind,
   FileNode,
+  HudPayload,
   ImageAttachment,
   IntegrationId,
   IntegrationState,
@@ -30,6 +31,7 @@ export const EVENT_CHANNELS = [
   'agent:event',
   'preview:state',
   'computer:state',
+  'computer:hud',
   'ui:focus',
   'fs:changed',
   'term:data',
@@ -82,6 +84,7 @@ export interface NtApi {
     load(sessionId: string): Promise<LoadedSession>
     list(): Promise<SessionInfo[]>
     deleteAll(): Promise<number>
+    setIntegrations(sessionId: string, ids: IntegrationId[]): Promise<SessionInfo>
   }
   agent: {
     send(sessionId: string, text: string, model?: ModelRef, images?: ImageAttachment[]): Promise<void>
@@ -98,6 +101,7 @@ export interface NtApi {
     list(): Promise<IntegrationState[]>
     connect(id: IntegrationId): Promise<IntegrationState[]>
     submitToken(id: IntegrationId, token: string): Promise<IntegrationState[]>
+    submitClient(id: IntegrationId, clientId: string, clientSecret: string): Promise<IntegrationState[]>
     cancel(id: IntegrationId): Promise<IntegrationState[]>
     disconnect(id: IntegrationId): Promise<IntegrationState[]>
     refresh(id: IntegrationId): Promise<IntegrationState[]>
@@ -114,6 +118,11 @@ export interface NtApi {
   computer: {
     state(): Promise<ComputerState>
     control(action: ComputerControlAction, sessionId?: string): Promise<ComputerState>
+  }
+  hud: {
+    payload(): Promise<HudPayload | null>
+    control(action: ComputerControlAction): Promise<void>
+    setExpanded(expanded: boolean): Promise<void>
   }
   window: {
     minimize(): Promise<void>

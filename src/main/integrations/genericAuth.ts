@@ -1,6 +1,4 @@
 import { createHash, randomBytes } from 'crypto'
-import { findFreePort } from '../ports'
-import { errMsg } from '../util/index'
 import type { IntegrationId } from '@shared/types'
 import { PLATFORMS } from '@shared/integrations'
 
@@ -8,9 +6,6 @@ export interface AuthServer {
   authorizationEndpoint: string
   tokenEndpoint: string
   registrationEndpoint?: string
-  revocationEndpoint?: string
-  scopesSupported?: string[]
-  pkce: string[]
 }
 
 interface ProtectedResource {
@@ -39,6 +34,15 @@ export interface StoredCredential {
   clientSecret?: string
   resource?: string
   tokenType?: string
+}
+
+const secureUrl = (raw: string): string | null => {
+  try {
+    const u = new URL(raw)
+    if (u.protocol === 'https:') return raw
+    if (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(u.hostname)) return raw
+  } catch {}
+  return null
 }
 
 const json = async <T>(url: string, init?: RequestInit, signal?: AbortSignal): Promise<T> => {
@@ -101,16 +105,17 @@ function metadataCandidates(as: string, serverUrl: string, explicit?: string): s
 
 async function authServer(as: string, serverUrl: string, explicit?: string, signal?: AbortSignal): Promise<AuthServer> {
   for (const url of metadataCandidates(as, serverUrl, explicit)) {
+    if (!secureUrl(url)) continue
     try {
       const d = await json<Record<string, unknown>>(url, undefined, signal)
       if (typeof d.authorization_endpoint !== 'string' || typeof d.token_endpoint !== 'string') continue
+      const authorizationEndpoint = secureUrl(d.authorization_endpoint)
+      const tokenEndpoint = secureUrl(d.token_endpoint)
+      if (!authorizationEndpoint || !tokenEndpoint) continue
       return {
-        authorizationEndpoint: d.authorization_endpoint,
-        tokenEndpoint: d.token_endpoint,
-        registrationEndpoint: typeof d.registration_endpoint === 'string' ? d.registration_endpoint : undefined,
-        revocationEndpoint: typeof d.revocation_endpoint === 'string' ? d.revocation_endpoint : undefined,
-        scopesSupported: Array.isArray(d.scopes_supported) ? d.scopes_supported.filter((x): x is string => typeof x === 'string') : undefined,
-        pkce: Array.isArray(d.code_challenge_methods_supported) ? d.code_challenge_methods_supported.filter((x): x is string => typeof x === 'string') : ['S256']
+        authorizationEndpoint,
+        tokenEndpoint,
+        registrationEndpoint: typeof d.registration_endpoint === 'string' ? secureUrl(d.registration_endpoint) ?? undefined : undefined
       }
     } catch {}
   }
@@ -218,22 +223,9 @@ export async function refreshCredential(session: OAuthSession, refreshToken: str
   }
 }
 
-export async function revokeCredential(server: AuthServer, token: string, clientId?: string, clientSecret?: string): Promise<void> {
-  if (!server.revocationEndpoint) return
-  try {
-    await fetch(server.revocationEndpoint, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: form({ token, client_id: clientId, client_secret: clientSecret, token_type_hint: 'access_token' })
-    })
-  } catch {}
-}
-
-export async function makeSession(id: IntegrationId, manual?: { clientId?: string; clientSecret?: string }, signal?: AbortSignal): Promise<OAuthSession> {
+export async function makeSession(id: IntegrationId, redirectUri: string, manual?: { clientId?: string; clientSecret?: string }, signal?: AbortSignal): Promise<OAuthSession> {
   const found = await discover(id, signal)
   if (!found.server) throw new Error('هذا الموصل لا يتطلب تفويضًا')
-  const port = await findFreePort(48_200)
-  const redirectUri = `http://127.0.0.1:${port}/callback`
   const client = manual?.clientId
     ? { clientId: manual.clientId, clientSecret: manual.clientSecret }
     : await registerClient(found.server, redirectUri, signal)
@@ -250,5 +242,3 @@ export async function makeSession(id: IntegrationId, manual?: { clientId?: strin
     resource: found.resource
   }
 }
-
-export const credentialError = (e: unknown): string => errMsg(e)

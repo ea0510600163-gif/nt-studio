@@ -3,6 +3,8 @@ import type { Lang } from '@shared/types'
 import { useStore } from './store'
 import { LANG_KEY, storedLang } from './lang'
 
+export { L } from './lang'
+
 const Ctx = createContext<{ lang: Lang; setLang: (l: Lang) => void }>({ lang: 'ar', setLang: () => {} })
 
 function readInitial(): Lang {
@@ -34,8 +36,4 @@ export function LangProvider({ children }: { children: ReactNode }) {
 export function useLang(): { lang: Lang; setLang: (l: Lang) => void; ar: boolean } {
   const v = useContext(Ctx)
   return { lang: v.lang, setLang: v.setLang, ar: v.lang === 'ar' }
-}
-
-export function L(lang: Lang, ar: string, en: string): string {
-  return lang === 'ar' ? ar : en
 }

@@ -1,3 +1,4 @@
+import type { IntegrationId } from '@shared/types'
 import type { ToolSchema } from '../providers/types'
 import { integrationTools } from '../integrations/tools'
 import { browserTools } from './browser'
@@ -39,7 +40,7 @@ for (const t of ALL_TOOLS) {
   BY_NAME.set(t.name, t)
 }
 
-export const allTools = (): Tool[] => [...ALL_TOOLS, ...integrationTools()]
+export const allTools = (integrations?: IntegrationId[] | null): Tool[] => [...ALL_TOOLS, ...integrationTools(integrations)]
 
 export const getTool = (name: string): Tool | undefined => BY_NAME.get(name) ?? integrationTools().find((t) => t.name === name)
 
