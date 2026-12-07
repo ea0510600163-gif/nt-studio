@@ -1,33 +1,36 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2c3037"/>
-      <stop offset=".55" stop-color="#1c1f24"/>
-      <stop offset="1" stop-color="#131518"/>
+      <stop offset="0" stop-color="#202226"/>
+      <stop offset=".5" stop-color="#17181b"/>
+      <stop offset="1" stop-color="#101113"/>
     </linearGradient>
-    <linearGradient id="fg" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="fg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#98a2ad"/>
+      <stop offset=".45" stop-color="#dfe3e7"/>
+      <stop offset="1" stop-color="#8f959c"/>
     </linearGradient>
-    <radialGradient id="glow" cx=".5" cy=".34" r=".6">
-      <stop offset="0" stop-color="#ffffff" stop-opacity=".10"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-    </radialGradient>
-    <pattern id="dots" width="96" height="96" patternUnits="userSpaceOnUse">
-      <circle cx="4" cy="4" r="2.6" fill="#ffffff"/>
+    <linearGradient id="sp" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4f6f8"/>
+      <stop offset="1" stop-color="#9aa0a7"/>
+    </linearGradient>
+    <pattern id="dots" width="88" height="88" patternUnits="userSpaceOnUse">
+      <circle cx="5" cy="5" r="3.4" fill="#ffffff"/>
     </pattern>
   </defs>
 
-  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
-  <rect width="1024" height="1024" rx="232" fill="url(#dots)" opacity=".05"/>
-  <rect width="1024" height="1024" rx="232" fill="url(#glow)"/>
+  <rect width="1024" height="1024" rx="230" fill="url(#bg)"/>
+  <rect width="1024" height="1024" rx="230" fill="url(#dots)" opacity=".045"/>
 
-  <path d="M 365 744 V 300 H 480 A 180 180 0 0 1 480 660 H 365"
-        fill="none" stroke="url(#fg)" stroke-width="112"
-        stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- P: bowl -->
+  <path d="M 400 300 H 590 A 190 190 0 0 1 590 740 H 400"
+        fill="none" stroke="url(#fg)" stroke-width="125" stroke-linecap="butt"/>
+  <!-- P: diagonal stem -->
+  <path d="M 295 300 L 420 300 L 355 830 L 230 830 Z" fill="url(#fg)"/>
 
-  <path d="M 520 448 C 524 488 532 496 572 500 C 532 504 524 512 520 552 C 516 512 508 504 468 500 C 508 496 516 488 520 448 Z" fill="#c3cad2"/>
+  <!-- sparkle in the bowl -->
+  <path d="M 560 465 C 565 505 575 515 615 520 C 575 525 565 535 560 575 C 555 535 545 525 505 520 C 545 515 555 505 560 465 Z" fill="url(#sp)"/>
 
-  <rect x="2" y="2" width="1020" height="1020" rx="231" fill="none"
-        stroke="#ffffff" stroke-opacity=".07" stroke-width="4"/>
+  <rect x="2" y="2" width="1020" height="1020" rx="229" fill="none"
+        stroke="#ffffff" stroke-opacity=".06" stroke-width="4"/>
 </svg>

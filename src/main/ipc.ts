@@ -358,6 +358,8 @@ export function registerIpc() {
 
   hHud('hud:payload', () => floatingHud.payload())
   hHud('hud:setExpanded', (_e, expanded: boolean) => floatingHud.setExpanded(expanded))
+  hHud('hud:setSpeech', (_e, speech: boolean) => floatingHud.setSpeech(speech))
+  hHud('hud:setInteractive', (_e, interactive: boolean) => floatingHud.setInteractive(interactive))
   hHud('hud:control', (_e, action: ComputerControlAction) => {
     floatingHud.command(action)
   })

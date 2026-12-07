@@ -5,23 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://odtsddwvillhlzrvsvqt.supabase.co; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
-    <meta name="theme-color" content="#111411">
-    <title>NT Studio — بيئة عمل بالذكاء الاصطناعي على Windows</title>
-    <meta name="description" content="NT Studio مساحة عمل على Windows تجمع البرمجة والمحادثة والملفات والطرفية والمعاينة. جرّب مدار برصيد ترحيبي قدره 100 كريدت للحسابات المؤهلة.">
+    <meta name="theme-color" content="#0d0e10">
+    <title>Pilot — بيئة عمل بالذكاء الاصطناعي على Windows</title>
+    <meta name="description" content="Pilot مساحة عمل على Windows تجمع البرمجة والمحادثة والملفات والطرفية والمعاينة. جرّب مدار برصيد ترحيبي قدره 100 كريدت للحسابات المؤهلة.">
     <link rel="canonical" href="https://ea0510600163-gif.github.io/nt-studio-billing/">
     <link rel="icon" href="./assets/icon.png">
     <link rel="sitemap" type="application/xml" href="./sitemap.xml">
     <meta property="og:type" content="website">
-    <meta property="og:site_name" content="NT Studio">
-    <meta property="og:title" content="NT Studio — بيئة عمل بالذكاء الاصطناعي على Windows">
+    <meta property="og:site_name" content="Pilot">
+    <meta property="og:title" content="Pilot — بيئة عمل بالذكاء الاصطناعي على Windows">
     <meta property="og:description" content="البرمجة، الملفات والطرفية والمعاينة في مساحة عمل واحدة.">
     <meta property="og:image" content="https://ea0510600163-gif.github.io/nt-studio-billing/assets/madar-cover.jpg">
     <link rel="stylesheet" href="./styles.css">
-    <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"NT Studio","description":"بيئة عمل بالذكاء الاصطناعي على Windows","applicationCategory":"DeveloperApplication","operatingSystem":"Windows 10, Windows 11","url":"https://ea0510600163-gif.github.io/nt-studio-billing/"}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Pilot","description":"بيئة عمل بالذكاء الاصطناعي على Windows","applicationCategory":"DeveloperApplication","operatingSystem":"Windows 10, Windows 11","url":"https://ea0510600163-gif.github.io/nt-studio-billing/"}</script>
   </head>
   <body>
     <header class="bar wrap">
-      <a href="./" class="brand" aria-label="NT Studio"><img class="mark" src="./assets/icon.png" width="32" height="32" alt="">NT Studio</a>
+      <a href="./" class="brand" aria-label="Pilot"><img class="mark" src="./assets/icon.png" width="32" height="32" alt="">Pilot</a>
       <nav aria-label="التنقل الرئيسي" data-label="nav">
         <a href="#features" data-text="features">الإمكانات</a>
         <a href="./plans.html" data-text="plans" data-local-link>الباقات</a>
@@ -41,17 +41,28 @@
             <a class="button secondary" href="./plans.html" data-text="plans" data-local-link>الباقات</a>
           </div>
         </div>
-        <div class="workflow-panel" aria-labelledby="workflow-title">
-          <div class="workflow-head">
-            <span class="brand">NT Studio</span>
-            <span id="workflow-title" data-text="example">مثال على سير العمل</span>
+        <div class="agent-stage" id="agent-stage">
+          <div class="agent-window" id="agent-window">
+            <div class="agent-titlebar">
+              <span class="dots"><i></i><i></i><i></i></span>
+              <span class="agent-tab">pilot · workspace</span>
+              <span class="agent-live"><i></i>live</span>
+            </div>
+            <div class="agent-screen">
+              <div class="agent-task">
+                <span class="agent-task-label">المهمة · task</span>
+                <p>أصلح خطأ البناء، راجع التغييرات، ثم افتح المعاينة.</p>
+              </div>
+              <ol class="agent-log" id="agent-log"></ol>
+              <div class="agent-foot">
+                <div class="agent-progress"><i id="agent-progress-bar"></i></div>
+                <div class="agent-foot-bar"><span id="agent-status">جاهز</span><span id="agent-counter" dir="ltr">0/8</span></div>
+              </div>
+            </div>
           </div>
-          <p class="workflow-prompt" data-text="prompt">افحص المشروع، شغّل الاختبارات، ثم افتح المعاينة.</p>
-          <ol class="workflow-steps">
-            <li><span class="workflow-dot"></span><span data-text="step1">قراءة ملفات المشروع</span><kbd>files</kbd></li>
-            <li><span class="workflow-dot"></span><span data-text="step2">تشغيل الاختبارات وعرض النتيجة</span><kbd>terminal</kbd></li>
-            <li><span class="workflow-dot"></span><span data-text="step3">فتح المعاينة في الاستوديو</span><kbd>preview</kbd></li>
-          </ol>
+          <div class="agent-float agent-float-1" aria-hidden="true">&lt;/&gt;</div>
+          <div class="agent-float agent-float-2" aria-hidden="true">&gt;_</div>
+          <div class="agent-float agent-float-3" aria-hidden="true">◈</div>
         </div>
       </section>
       <section class="features" id="features" aria-labelledby="feature-title">
@@ -60,24 +71,24 @@
         </header>
         <div class="feature-grid">
           <article>
-            <strong class="feature-icon" aria-hidden="true">{ }</strong>
+            <strong class="feature-icon" aria-hidden="true">&lt;/&gt;</strong>
             <h3 data-text="coding">تطوير المشروع</h3>
             <p data-text="codingBody">راجع الملفات والتغييرات، وشغّل المشروع والاختبارات من الطرفية.</p>
           </article>
           <article>
-            <strong class="feature-icon" aria-hidden="true">◉</strong>
+            <strong class="feature-icon" aria-hidden="true">&gt;_</strong>
             <h3 data-text="control">معاينة وتحكّم</h3>
             <p data-text="controlBody">شاهد النتيجة فورًا، وراقب عمل المساعد على سطح المكتب وتدخّل عند الحاجة.</p>
           </article>
           <article>
-            <strong class="feature-icon" aria-hidden="true">↔</strong>
+            <strong class="feature-icon" aria-hidden="true">◇</strong>
             <h3 data-text="providers">مرونة في اختيار النموذج</h3>
             <p data-text="providersBody">اختر مدار عند توفره، أو أضف مزوّد النموذج الذي تستخدمه بمفتاحك.</p>
           </article>
         </div>
       </section>
       <section class="welcome-panel" aria-labelledby="welcome-title">
-        <img src="./assets/madar-cover.jpg" width="1672" height="941" loading="lazy" alt="MADAR · NT Studio">
+        <img src="./assets/madar-cover.jpg" width="1672" height="941" loading="lazy" alt="MADAR · Pilot">
         <div class="welcome-copy">
           <p class="model" data-text="builtIn">مدار · النموذج المدمج</p>
           <h2 id="welcome-title" data-text="welcomeTitle">ابدأ بـ100 كريدت ترحيبية</h2>
@@ -86,7 +97,8 @@
         </div>
       </section>
     </main>
-    <footer class="footer wrap"><span>NT Studio</span><a href="https://github.com/ea0510600163-gif/nt-studio" rel="noreferrer">GitHub</a></footer>
+    <footer class="footer wrap"><span>Pilot</span><a href="https://github.com/ea0510600163-gif/nt-studio" rel="noreferrer">GitHub</a></footer>
     <script type="module" src="./home.js"></script>
+    <script type="module" src="./agent-demo.js"></script>
   </body>
 </html>

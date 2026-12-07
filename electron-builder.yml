@@ -1,5 +1,5 @@
 appId: com.nt.studio
-productName: NT Studio
+productName: Pilot
 directories:
   output: release
 files:

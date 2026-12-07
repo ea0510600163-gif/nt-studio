@@ -123,6 +123,8 @@ export interface NtApi {
     payload(): Promise<HudPayload | null>
     control(action: ComputerControlAction): Promise<void>
     setExpanded(expanded: boolean): Promise<void>
+    setSpeech(speech: boolean): Promise<void>
+    setInteractive(interactive: boolean): Promise<void>
   }
   window: {
     minimize(): Promise<void>

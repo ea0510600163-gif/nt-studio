@@ -7,6 +7,8 @@ import { hudShouldShow } from './hudRules'
 
 const PET_WIDTH = 108
 const PET_HEIGHT = 112
+const SPEECH_WIDTH = 268
+const SPEECH_HEIGHT = 186
 const MENU_WIDTH = 224
 const MENU_HEIGHT = 220
 const EDGE_GAP = 12
@@ -17,6 +19,7 @@ class FloatingHudManager {
   private ready = false
   private shouldShow = false
   private expanded = false
+  private speech = false
   private lastState: ComputerState | null = null
   private lang: Lang = 'ar'
   private onCommand: ((action: ComputerControlAction) => void) | null = null
@@ -41,8 +44,8 @@ class FloatingHudManager {
 
   private bounds(previous?: Electron.Rectangle): Electron.Rectangle {
     const work = screen.getPrimaryDisplay().workArea
-    const width = Math.min(this.expanded ? MENU_WIDTH : PET_WIDTH, work.width)
-    const height = Math.min(this.expanded ? MENU_HEIGHT : PET_HEIGHT, work.height)
+    const width = Math.min(this.expanded ? MENU_WIDTH : this.speech ? SPEECH_WIDTH : PET_WIDTH, work.width)
+    const height = Math.min(this.expanded ? MENU_HEIGHT : this.speech ? SPEECH_HEIGHT : PET_HEIGHT, work.height)
     const right = work.x + work.width
     const bottom = work.y + work.height
     const anchorX = previous ? previous.x + previous.width : right - EDGE_GAP
@@ -96,10 +99,12 @@ class FloatingHudManager {
       this.win = null
       this.ready = false
       this.expanded = false
+      this.speech = false
     })
+    win.setIgnoreMouseEvents(true, { forward: true })
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (event) => event.preventDefault())
-    win.once('ready-to-show', () => {
+    win.webContents.on('did-finish-load', () => {
       this.ready = true
       this.syncVisibility()
     })
@@ -141,6 +146,20 @@ class FloatingHudManager {
     this.expanded = expanded
     win.setBounds(this.bounds(previous))
     this.push()
+  }
+
+  setSpeech(speech: boolean) {
+    const win = this.win
+    if (!win || typeof speech !== 'boolean' || this.speech === speech) return
+    const previous = win.getBounds()
+    this.speech = speech
+    win.setBounds(this.bounds(previous))
+  }
+
+  setInteractive(interactive: boolean) {
+    const win = this.win
+    if (!win || typeof interactive !== 'boolean') return
+    win.setIgnoreMouseEvents(!interactive, { forward: true })
   }
 
   destroy() {

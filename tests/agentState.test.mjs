@@ -94,7 +94,7 @@ test('عقد المتحكم: بث نصي خفيف وحلقة بصرية وروب
   const hud = read('src/main/desktop/floatingHud.ts')
   assert.ok(Number(hud.match(/const PET_WIDTH = (\d+)/)?.[1]) <= 120, 'الروبوت يبقى صغيراً في وضع الطي')
   assert.match(hud, /getPrimaryDisplay\(\)\.workArea/, 'يستقر الروبوت داخل مساحة العمل')
-  assert.match(hud, /once\('ready-to-show'/, 'تنتظر النافذة أول رسم قبل الظهور')
+  assert.match(hud, /did-finish-load/, 'تنتظر النافذة اكتمال التحميل قبل الظهور')
   assert.match(hud, /WINDOWS_CAPTURE_EXCLUSION_BUILD[\s\S]*setContentProtection\(true\)/, 'استبعاد النافذة من الالتقاط يتطلب إصدار ويندوز يدعمه')
   const hudUi = read('src/renderer/components/computer/HudOverlay.tsx')
   assert.match(hudUi, /expanded &&/, 'لا تظهر أدوات التحكم إلا عند فتحها')

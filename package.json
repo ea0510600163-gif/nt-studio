@@ -1,6 +1,6 @@
 {
   "name": "nt-studio",
-  "productName": "NT Studio",
+  "productName": "Pilot",
   "version": "1.0.0",
   "description": "بيئة عمل مكتبية عامة لنموذج ذكاء اصطناعي: ملفات وتنفيذ ومتصفح وتحكم كامل بالكمبيوتر",
   "main": "./out/main/index.js",

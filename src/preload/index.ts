@@ -77,7 +77,9 @@ const api: NtApi = {
   hud: {
     payload: () => inv('hud:payload'),
     control: (action) => inv('hud:control', action),
-    setExpanded: (expanded) => inv('hud:setExpanded', expanded)
+    setExpanded: (expanded) => inv('hud:setExpanded', expanded),
+    setSpeech: (speech) => inv('hud:setSpeech', speech),
+    setInteractive: (interactive) => inv('hud:setInteractive', interactive)
   },
   window: {
     minimize: () => inv('window:minimize'),

@@ -9,7 +9,7 @@ if (location.hash === '#plans' || fragment.has('ticket')) {
 }
 
 siteLanguage({
-  title: ['NT Studio — بيئة عمل بالذكاء الاصطناعي على Windows', 'NT Studio — AI workspace for Windows'],
+  title: ['Pilot — بيئة عمل بالذكاء الاصطناعي على Windows', 'Pilot — AI workspace for Windows'],
   nav: ['التنقل الرئيسي', 'Main navigation'],
   features: ['الإمكانات', 'Features'],
   plans: ['الباقات', 'Plans'],

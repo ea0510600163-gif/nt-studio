@@ -26,16 +26,16 @@ const copy = {
   reviewNote: ['يظهر الإجمالي النهائي والضرائب، إن وجدت، في Gumroad قبل تأكيد الدفع. يتجدد الاشتراك شهريًا ويمكن إيقاف التجديد من إيصال Gumroad.', 'Gumroad shows the final total and any taxes before payment. The plan renews monthly. Manage your renewal from your receipt.'],
   reviewBack: ['رجوع للباقات', 'Back to plans'],
   signInContinue: ['سجّل الدخول للمتابعة', 'Sign in to continue'],
-  checkoutFailed: ['تعذّر فتح الدفع. ابدأ مجددًا من تطبيق NT Studio.', 'Checkout could not open. Start again from NT Studio.'],
+  checkoutFailed: ['تعذّر فتح الدفع. ابدأ مجددًا من تطبيق Pilot.', 'Checkout could not open. Start again from Pilot.'],
   checkoutPending: ['جارٍ تجهيز صفحة الدفع…', 'Preparing checkout…'],
   retry: ['إعادة المحاولة', 'Try again'],
   month: ['/ شهريًا', '/ month'],
   perCycle: ['كريدت مع كل دفعة شهرية', 'credits with each monthly payment'],
   checkoutNote: ['الدفع عبر Gumroad. يُضاف رصيد الباقة إلى حسابك بعد تأكيد الدفعة، وتدير التجديد من رابط الاشتراك في الإيصال.', 'Checkout is handled by Gumroad. Credits reach your account after payment is confirmed. Manage renewal from your receipt.'],
   q1: ['أين أرى الرصيد؟', 'Where can I see my balance?'],
-  a1: ['افتح قسم الاشتراك في NT Studio لعرض الرصيد المتاح على حسابك.', 'Open Subscription in NT Studio to see your available credits.'],
+  a1: ['افتح قسم الاشتراك في Pilot لعرض الرصيد المتاح على حسابك.', 'Open Subscription in Pilot to see your available credits.'],
   q2: ['ما الذي يستهلك الكريدت؟', 'What uses my credits?'],
-  a2: ['طلبات مدار وحدها تُخصم من رصيدك في NT Studio. المزوّدون الذين تضيفهم بمفاتيحك يحاسبونك عبر حساباتك لديهم.', 'Madar uses your NT Studio balance. Providers connected with your own keys bill through your accounts with them.'],
+  a2: ['طلبات مدار وحدها تُخصم من رصيدك في Pilot. المزوّدون الذين تضيفهم بمفاتيحك يحاسبونك عبر حساباتك لديهم.', 'Madar uses your Pilot balance. Providers connected with your own keys bill through your accounts with them.'],
   q3: ['كيف ألغي التجديد؟', 'How do I cancel renewal?'],
   a3: ['افتح رابط إدارة الاشتراك في إيصال Gumroad لإيقاف التجديد. يظهر السعر والموعد قبل الدفع وتجد تفاصيله في إيصالك.', 'Open the manage subscription link in your Gumroad receipt to stop renewal. Billing details are shown at checkout and on your receipt.'],
   q4: ['ماذا لو لم يظهر الرصيد بعد الدفع؟', 'What if my credits are missing after checkout?'],
@@ -126,7 +126,7 @@ function render() {
 function translate() {
   document.documentElement.lang = lang
   document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
-  document.title = lang === 'ar' ? 'باقات مدار — NT Studio' : 'Madar plans — NT Studio'
+  document.title = lang === 'ar' ? 'باقات مدار — Pilot' : 'Madar plans — Pilot'
   language.textContent = lang === 'ar' ? 'EN' : 'عربي'
   language.lang = lang === 'ar' ? 'en' : 'ar'
   language.setAttribute('aria-label', lang === 'ar' ? 'English' : 'العربية')

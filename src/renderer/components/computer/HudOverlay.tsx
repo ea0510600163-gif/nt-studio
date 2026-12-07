@@ -1,11 +1,25 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Bot, GripHorizontal, Hand, Maximize2, Pause, Play, ShieldAlert, Square } from 'lucide-react'
-import type { HudPayload } from '@shared/types'
+import type { ComputerAgentStatus, HudPayload } from '@shared/types'
 import { statusMeta } from '@/lib/computerUi'
 import { L } from '@/lib/lang'
 
+const STATUS_VOICE: Record<ComputerAgentStatus, { ar: string; en: string }> = {
+  idle: { ar: 'جاهز', en: 'Ready' },
+  thinking: { ar: 'أفكر…', en: 'Thinking…' },
+  acting: { ar: 'أنفّذ الآن…', en: 'Acting…' },
+  waiting: { ar: 'بانتظار تأكيدك…', en: 'Waiting for you…' },
+  paused: { ar: 'متوقف مؤقتاً', en: 'Paused' },
+  takeover: { ar: 'الجهاز بين يديك', en: 'You have control' },
+  done: { ar: 'تمّت المهمة', en: 'Task done' },
+  error: { ar: 'حدث خطأ', en: 'Something went wrong' }
+}
+
+const INTERACTIVE = '.pet-toggle, .pet-menu'
+
 export default function HudOverlay() {
   const [payload, setPayload] = useState<HudPayload | null>(null)
+  const interactive = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -16,15 +30,47 @@ export default function HudOverlay() {
       setPayload(value)
     }
     const off = window.nt.on<HudPayload>('computer:hud', apply)
-    void window.nt.hud.payload().then(apply).catch(console.error)
+    void window.nt.hud.payload().then(apply).catch(() => {})
     return () => {
       active = false
       off()
     }
   }, [])
 
+  useEffect(() => {
+    const setInteractive = (value: boolean) => {
+      if (interactive.current === value) return
+      interactive.current = value
+      void window.nt.hud.setInteractive(value).catch(() => {})
+    }
+    const onMove = (event: MouseEvent) => {
+      const target = document.elementFromPoint(event.clientX, event.clientY)
+      setInteractive(!!target?.closest(INTERACTIVE))
+    }
+    const onLeave = () => setInteractive(false)
+    window.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseleave', onLeave)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseleave', onLeave)
+      setInteractive(false)
+    }
+  }, [])
+
+  const status = payload?.status ?? 'idle'
+  const lang = payload?.lang ?? 'ar'
+  const thought = payload?.thought ?? ''
+  const expanded = payload?.expanded ?? false
+  const voice = STATUS_VOICE[status]
+  const speechText = thought || L(lang, voice.ar, voice.en)
+  const speaking = !expanded && (!!thought || status !== 'idle')
+
+  useEffect(() => {
+    void window.nt.hud.setSpeech(speaking).catch(() => {})
+  }, [speaking])
+
   if (!payload) return null
-  const { status, thought, stuck, lang, expanded } = payload
+  const { stuck } = payload
   const t = (ar: string, en: string) => L(lang, ar, en)
   const statusLabel = statusMeta(status, lang).label
   const paused = status === 'paused'
@@ -38,7 +84,7 @@ export default function HudOverlay() {
   ] as const
 
   return (
-    <main className="desktop-pet" data-status={status}>
+    <main className="desktop-pet" data-status={status} data-speaking={speaking}>
       {expanded && (
         <section className="pet-menu" id="pet-controls" aria-label={t('أدوات التحكم', 'Desktop controls')}>
           <header className="pet-menu-header drag">
@@ -57,13 +103,22 @@ export default function HudOverlay() {
                 title={label}
                 aria-label={label}
                 disabled={'disabled' in options && options.disabled}
-                onClick={() => void window.nt.hud.control(action).catch(console.error)}
+                onClick={() => void window.nt.hud.control(action).catch(() => {})}
               >
                 <Icon size={16} aria-hidden="true" />
               </button>
             ))}
           </div>
         </section>
+      )}
+      {speaking && (
+        <aside className="pet-speech" key={speechText} aria-live="polite">
+          <span className="pet-speech-aura" aria-hidden="true" />
+          <p className="pet-speech-text" dir="auto">{speechText}</p>
+          {status === 'thinking' && (
+            <span className="pet-dots" aria-hidden="true"><i /><i /><i /></span>
+          )}
+        </aside>
       )}
       <button
         className="pet-toggle"
@@ -72,7 +127,7 @@ export default function HudOverlay() {
         aria-label={statusLabel + ' · ' + toggleLabel}
         aria-expanded={expanded}
         aria-controls={expanded ? 'pet-controls' : undefined}
-        onClick={() => void window.nt.hud.setExpanded(!expanded).catch(console.error)}
+        onClick={() => void window.nt.hud.setExpanded(!expanded).catch(() => {})}
       >
         <span className="pet-aura" aria-hidden="true" />
         <span className="pet-floor" aria-hidden="true" />

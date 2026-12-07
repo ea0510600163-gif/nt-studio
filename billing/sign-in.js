@@ -2,11 +2,11 @@ import { AUTH_ENABLED, SUPABASE_URL, PUBLISHABLE_KEY } from './config.js'
 import { siteLanguage } from './site-language.js'
 
 const copy = {
-  title: ['تسجيل الدخول — NT Studio', 'Sign in — NT Studio'],
+  title: ['تسجيل الدخول — Pilot', 'Sign in — Pilot'],
   nav: ['التنقل الرئيسي', 'Main navigation'],
   home: ['الرئيسية', 'Home'],
   plans: ['الباقات', 'Plans'],
-  titleMain: ['أهلًا بك في NT Studio', 'Welcome to NT Studio'],
+  titleMain: ['أهلًا بك في Pilot', 'Welcome to Pilot'],
   intro: ['أنشئ حسابًا أو سجّل الدخول لمتابعة رصيدك واشتراكاتك.', 'Create an account or sign in to manage your credits and subscriptions.'],
   google: ['المتابعة مع Google', 'Continue with Google'],
   github: ['المتابعة مع GitHub', 'Continue with GitHub'],
@@ -21,9 +21,9 @@ const copy = {
   sent: ['أرسلنا رابط الدخول. افتحه على الجهاز والمتصفح نفسيهما.', 'We sent a sign-in link. Open it on this device in this browser.'],
   failed: ['تعذّر إكمال تسجيل الدخول. أعد المحاولة من هذه الصفحة.', 'Sign-in could not be completed. Start again on this page.'],
   exchange: ['جارٍ تأكيد تسجيل الدخول…', 'Confirming sign-in…'],
-  desktopReady: ['تم التحقق. افتح NT Studio لإكمال الربط.', 'Verification complete. Open NT Studio to finish connecting.'],
+  desktopReady: ['تم التحقق. افتح Pilot لإكمال الربط.', 'Verification complete. Open Pilot to finish connecting.'],
   signedIn: ['أنت مسجّل الدخول.', 'You are signed in.'],
-  open: ['فتح NT Studio', 'Open NT Studio'],
+  open: ['فتح Pilot', 'Open Pilot'],
   continue: ['تابع مراجعة الباقة', 'Continue to plan review'],
   opening: ['جارٍ تجهيز الباقة…', 'Preparing your plan…'],
   planError: ['تعذّر فتح هذه الباقة الآن. يمكنك الرجوع للباقات.', 'We could not open this plan. You can go back to the plans page.']
