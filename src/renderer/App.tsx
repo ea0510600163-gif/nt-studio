@@ -4,6 +4,8 @@ import type { ApprovalRequest } from '@shared/types'
 import Chat from './components/Chat'
 import CommandPalette from './components/CommandPalette'
 import { ConfirmDialogHost, confirmAction } from './components/ConfirmDialog'
+import IntegrationsHub from './components/integrations/IntegrationsHub'
+import { IntegrationApprovalHost, requestIntegrationApproval } from './components/integrations/IntegrationApproval'
 import ProjectsDrawer from './components/overlays/ProjectsDrawer'
 import SettingsModal from './components/overlays/SettingsModal'
 import ProviderForm from './components/ProviderForm'
@@ -100,12 +102,14 @@ function AppContent() {
       window.nt.on<ApprovalRequest>('permission:request', (req) => {
         void (async () => {
           const freshEn = isEnglish()
-          const ok = await confirmAction({
-            title: `${freshEn ? 'Approval required' : 'موافقة مطلوبة'}: ${toolMeta(req.tool, {}, freshEn ? 'en' : 'ar').label}`,
-            message: `${req.reason}${req.target ? `\n${freshEn ? 'Target' : 'الهدف'}: ${req.target}` : ''}`,
-            confirmLabel: freshEn ? 'Execute' : 'تنفيذ',
-            tone: req.danger ? 'coral' : 'brass'
-          })
+          const ok = req.integration
+            ? await requestIntegrationApproval(req)
+            : await confirmAction({
+                title: `${freshEn ? 'Approval required' : 'موافقة مطلوبة'}: ${toolMeta(req.tool, {}, freshEn ? 'en' : 'ar').label}`,
+                message: `${req.reason}${req.target ? `\n${freshEn ? 'Target' : 'الهدف'}: ${req.target}` : ''}`,
+                confirmLabel: freshEn ? 'Execute' : 'تنفيذ',
+                tone: req.danger ? 'coral' : 'brass'
+              })
           await window.nt.permission.answer(req.requestId, ok)
         })()
       }),
@@ -227,7 +231,9 @@ function AppContent() {
       )}
       {overlay === 'projects' && <ProjectsDrawer />}
       {overlay === 'settings' && <SettingsModal />}
+      {overlay === 'integrations' && <IntegrationsHub />}
       <ConfirmDialogHost />
+      <IntegrationApprovalHost />
       {toast && (
         <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex justify-center px-4">
           <div role={toast.level === 'error' ? 'alert' : 'status'} data-level={toast.level} className="toast rise pointer-events-auto">

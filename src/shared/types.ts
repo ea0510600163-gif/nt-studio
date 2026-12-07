@@ -75,6 +75,53 @@ export interface Settings {
   agentPrompt?: string
 }
 
+export type IntegrationId = 'github' | 'supabase' | 'gumroad'
+export type IntegrationStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
+
+export interface Localized {
+  ar: string
+  en: string
+}
+
+export interface IntegrationToolInfo {
+  name: string
+  tool: string
+  title: string
+  readOnly: boolean
+  destructive: boolean
+}
+
+export interface IntegrationOperation {
+  id: string
+  platform: IntegrationId
+  tool: string
+  title: string
+  ok: boolean
+  ms: number
+  at: number
+}
+
+export interface IntegrationState {
+  id: IntegrationId
+  status: IntegrationStatus
+  account: string | null
+  detail: string | null
+  pending: { userCode: string; verificationUri: string } | null
+  needsToken: boolean
+  tools: IntegrationToolInfo[]
+  operations: IntegrationOperation[]
+  connectedAt: number | null
+}
+
+export interface IntegrationApproval {
+  platform: IntegrationId
+  tool: string
+  title: Localized
+  summary: Localized
+  details: { label: Localized; value: string }[]
+  destructive: boolean
+}
+
 export interface ApprovalRequest {
   requestId: string
   sessionId: string
@@ -82,6 +129,7 @@ export interface ApprovalRequest {
   target: string
   reason: string
   danger: boolean
+  integration?: IntegrationApproval
 }
 
 export interface SkillInfo {

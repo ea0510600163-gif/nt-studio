@@ -2,7 +2,8 @@ import { app, dialog, ipcMain, shell } from 'electron'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'fs'
 import { readdir } from 'fs/promises'
 import { basename, extname, isAbsolute, join, relative, resolve } from 'path'
-import type { AppInfo, Bounds, ComputerControlAction, DeviceKind, FileNode, ImageAttachment, LoadedSession, ModelRef, PickedFile, PickedFolder, ProviderInput, SessionMode, SkillInfo } from '@shared/types'
+import type { AppInfo, Bounds, ComputerControlAction, DeviceKind, FileNode, ImageAttachment, IntegrationId, LoadedSession, ModelRef, PickedFile, PickedFolder, ProviderInput, SessionMode, SkillInfo } from '@shared/types'
+import { isIntegrationId } from '@shared/integrations'
 import { validateImages } from '@shared/images'
 import { isLocalUrl } from '@shared/trusted'
 import { answerAsk, runAgent } from './agent/loop'
@@ -13,6 +14,7 @@ import { AGENT_CORE } from './agent/agentPrompt'
 import { CORE } from './agent/prompt'
 import { Session, allLive, createSession, deleteAllSessions, deleteSessionsForProject, getSession, latestSessionForProject, listSessions, openOrCreate, pruneEmptySessions } from './agent/session'
 import { deleteSkill, importSkillFile, listSkills, saveSkill } from './agent/skills'
+import { cancelIntegration, connectIntegration, disconnectIntegration, listIntegrations, refreshIntegration, submitIntegrationToken } from './integrations/hub'
 import { callLlm, fetchModelList } from './providers/llm'
 import { preview } from './preview/index'
 import { desktopController } from './desktop/controller'
@@ -293,6 +295,16 @@ export function registerIpc() {
     for (const s of allLive()) answerAsk(s, askId, value)
   })
   h('permission:answer', (_e, requestId: string, ok: boolean) => answerApproval(requestId, ok), true)
+  const integrationId = (v: unknown): IntegrationId => {
+    if (!isIntegrationId(v)) throw new Error('منصة تكامل غير معروفة')
+    return v
+  }
+  h('integrations:list', () => listIntegrations())
+  h('integrations:connect', (_e, id: unknown) => connectIntegration(integrationId(id)))
+  h('integrations:token', (_e, id: unknown, token: unknown) => submitIntegrationToken(integrationId(id), String(token ?? '')))
+  h('integrations:cancel', (_e, id: unknown) => cancelIntegration(integrationId(id)))
+  h('integrations:disconnect', (_e, id: unknown) => disconnectIntegration(integrationId(id)))
+  h('integrations:refresh', (_e, id: unknown) => refreshIntegration(integrationId(id)))
   h('agent:emergencyStop', () => {
     const live = allLive()
     for (const s of live) { s.pending.length = 0; s.abortAll() }

@@ -1,11 +1,13 @@
 import { Check, ChevronDown, Code2, Compass, Copy, LoaderCircle, TerminalSquare, X, Zap } from 'lucide-react'
 import { Fragment, memo, useCallback, useMemo, useState, type ReactNode } from 'react'
 import type { ChatItem } from '@shared/types'
+import { parseIntegrationTool } from '@shared/integrations'
 import { type AssistantItem, type FlowEntry, type Row, type ToolItem } from '@/lib/groups'
 import { useStore } from '@/lib/store'
 import { useLang, L } from '@/lib/i18n'
 import { CATS, parseSearchSources, toolMeta, type Lang } from '@/lib/toolMeta'
 import DiffView from './DiffView'
+import { IntegrationRow } from './integrations/IntegrationRow'
 import ThinkPill from './ThinkPill'
 
 const MAX_ROWS = 200
@@ -217,6 +219,7 @@ const FlowRow = memo(function FlowRow({ row, open, onToggle }: { row: Row; open:
   }
   if (row.type !== 'tool') return null
   if (row.item.name === 'spawn_agent') return <SubAgentCard item={row.item} />
+  if (parseIntegrationTool(row.item.name)) return <IntegrationRow item={row.item} rowKey={row.key} open={open} onToggle={onToggle} />
   const m = toolMeta(row.item.name, row.item.input, lang)
   const Icon = m.icon
   const diff = row.item.diff

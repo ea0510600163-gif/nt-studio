@@ -1,4 +1,5 @@
 import type { ToolSchema } from '../providers/types'
+import { integrationTools } from '../integrations/tools'
 import { browserTools } from './browser'
 import { computerTools } from './computer'
 import { fileTools } from './files'
@@ -38,7 +39,9 @@ for (const t of ALL_TOOLS) {
   BY_NAME.set(t.name, t)
 }
 
-export const getTool = (name: string) => BY_NAME.get(name)
+export const allTools = (): Tool[] => [...ALL_TOOLS, ...integrationTools()]
+
+export const getTool = (name: string): Tool | undefined => BY_NAME.get(name) ?? integrationTools().find((t) => t.name === name)
 
 export const toSchemas = (tools: Tool[]): ToolSchema[] =>
   tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema }))

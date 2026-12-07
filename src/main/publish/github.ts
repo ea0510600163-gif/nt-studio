@@ -1,7 +1,5 @@
-import { safeStorage } from 'electron'
-import { db } from '../store/db'
-import { registerSecret } from '../logger'
 import { sleep } from '../util/index'
+import { readSecret, saveSecret } from '../store/secrets'
 import { pagesUrl, validateRepoName, type SiteFile } from './pages'
 
 const GITHUB_CLIENT_ID = 'Ov23li0pRMHMX1nfZMbG'
@@ -27,8 +25,8 @@ async function postForm(url: string, body: Record<string, string>): Promise<Form
   return (await res.json()) as Form
 }
 
-export async function requestDeviceCode(): Promise<DeviceCode> {
-  const r = await postForm('https://github.com/login/device/code', { scope: 'public_repo' })
+export async function requestDeviceCode(scope = 'public_repo'): Promise<DeviceCode> {
+  const r = await postForm('https://github.com/login/device/code', { scope })
   if (!r.device_code) throw new Error(String(r.error_description ?? r.error ?? 'تعذر بدء تسجيل الدخول بـ GitHub'))
   return r as unknown as DeviceCode
 }
@@ -54,22 +52,11 @@ export async function pollToken(dev: DeviceCode, signal: AbortSignal): Promise<s
 }
 
 export function savedToken(): string | null {
-  const rec = db().get<{ enc: string }>('secrets', 'github')
-  if (!rec || !safeStorage.isEncryptionAvailable()) return null
-  try {
-    const token = safeStorage.decryptString(Buffer.from(rec.enc, 'base64'))
-    registerSecret(token)
-    return token
-  } catch {
-    try { db().del('secrets', 'github') } catch {}
-    return null
-  }
+  return readSecret('github')
 }
 
 export function saveToken(token: string) {
-  if (!safeStorage.isEncryptionAvailable()) throw new Error('التشفير غير متاح على هذا الجهاز')
-  registerSecret(token)
-  db().put('secrets', 'github', { enc: safeStorage.encryptString(token).toString('base64') })
+  saveSecret('github', token)
 }
 
 async function api<T>(token: string, method: string, path: string, body?: unknown, allow: number[] = []) {

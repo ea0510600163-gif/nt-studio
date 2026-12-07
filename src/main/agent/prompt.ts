@@ -1,6 +1,7 @@
 import type { ModelInfo, ProjectInfo, SessionMode, Settings, TodoItem } from '@shared/types'
 import { AGENT_CORE } from './agentPrompt'
 import { cachedFingerprint, fingerprintText } from '../env/fingerprint'
+import { integrationsPromptSection } from '../integrations/hub'
 import { readGlobalMemory } from '../store/globalMemory'
 import { cachedProjectList, readAgentFile, repoMapAsync } from '../workspace/projects'
 import { longTermSection } from './agentNotes'
@@ -24,6 +25,7 @@ TOOL SURFACES
 - Sub-agents: spawn_agent runs an "explore" sub-agent (read/search/report with read-only tools) or an "execute" sub-agent (files, commands, verification) with its own context window.
 - Skills: skill_list / skill_read / skill_save / skill_delete manage user-editable domain guide files in the skills folder.
 - Desktop control: computer (real mouse/keyboard on a screenshot of the real screen with UIA targeting and clipboard access), desktop_app (launch/focus/maximize apps and windows, minimize/restore NT Studio), progress (floating-HUD task checklist), verify_file (real on-disk proof: size, mtime, image dimensions).
+- Connected platforms: when the user has linked GitHub, Supabase or Gumroad, that platform's own tools appear with a \`github_\`, \`supabase_\` or \`gumroad_\` prefix; their schemas describe each operation, and operations that change the remote account pass through the application's approval gate first.
 
 The sections below carry the live facts: environment fingerprint, user preferences, the bound project (or workspace listing), and the current plan.`
 
@@ -73,6 +75,8 @@ Model capabilities: tools=${i.model.tools ? 'native' : 'text-protocol'}, vision=
     const persona = i.settings.persona?.trim()
     if (i.memory?.trim()) parts.push(i.memory)
     if (persona) parts.push(`# USER BRIEFING\n${persona}`)
+    const platforms = integrationsPromptSection()
+    if (platforms) parts.push(platforms)
     return parts.join('\n\n')
   }
 
@@ -127,5 +131,7 @@ ${list.length ? list.map((p) => `- ${p.slug} — ${p.name} (${p.stack}): ${p.des
   }
   const persona = i.settings.persona?.trim()
   if (persona) parts.push(`# USER BRIEFING\n${persona}`)
+  const platforms = integrationsPromptSection()
+  if (platforms) parts.push(platforms)
   return parts.join('\n\n')
 }

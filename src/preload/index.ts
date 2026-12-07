@@ -51,6 +51,14 @@ const api: NtApi = {
   permission: {
     answer: (requestId, ok) => inv('permission:answer', requestId, ok)
   },
+  integrations: {
+    list: () => inv('integrations:list'),
+    connect: (id) => inv('integrations:connect', id),
+    submitToken: (id, token) => inv('integrations:token', id, token),
+    cancel: (id) => inv('integrations:cancel', id),
+    disconnect: (id) => inv('integrations:disconnect', id),
+    refresh: (id) => inv('integrations:refresh', id)
+  },
   preview: {
     setBounds: (b) => inv('preview:setBounds', b),
     setSuppressed: (v) => inv('preview:setSuppressed', v),

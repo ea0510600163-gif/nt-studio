@@ -8,6 +8,8 @@ import type {
   DeviceKind,
   FileNode,
   ImageAttachment,
+  IntegrationId,
+  IntegrationState,
   LoadedSession,
   ModelInfo,
   ModelRef,
@@ -34,6 +36,7 @@ export const EVENT_CHANNELS = [
   'term:procs',
   'providers:changed',
   'skills:changed',
+  'integrations:changed',
   'permission:request',
   'window:state'
 ] as const
@@ -90,6 +93,14 @@ export interface NtApi {
   }
   permission: {
     answer(requestId: string, ok: boolean): Promise<void>
+  }
+  integrations: {
+    list(): Promise<IntegrationState[]>
+    connect(id: IntegrationId): Promise<IntegrationState[]>
+    submitToken(id: IntegrationId, token: string): Promise<IntegrationState[]>
+    cancel(id: IntegrationId): Promise<IntegrationState[]>
+    disconnect(id: IntegrationId): Promise<IntegrationState[]>
+    refresh(id: IntegrationId): Promise<IntegrationState[]>
   }
   preview: {
     setBounds(b: Bounds): Promise<void>

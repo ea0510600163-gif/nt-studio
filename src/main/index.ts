@@ -8,6 +8,7 @@ import { preview } from './preview/index'
 import { desktopController } from './desktop/controller'
 import { floatingHud } from './desktop/floatingHud'
 import { flushPreviewCookies } from './preview/logins'
+import { initIntegrations, shutdownIntegrations } from './integrations/hub'
 import { flushOnQuit } from './store/db'
 import { getSettings, syncOpencodeCatalog, refreshProviderCatalogs, warmSecrets } from './store/providers'
 import { allLive } from './agent/session'
@@ -49,6 +50,7 @@ function initializeRuntime() {
   try { ensureRoot() } catch (e) { log.error('تعذّر إنشاء مساحة العمل', String(e)) }
   try { syncOpencodeCatalog() } catch (e) { log.warn('تعذّر تحديث كتالوج OpenCode Go', String(e)) }
   try { warmSecrets() } catch (e) { log.warn('تعذّر تهيئة المفاتيح', String(e)) }
+  try { initIntegrations() } catch (e) { log.warn('تعذّر استعادة التكاملات', String(e)) }
   void refreshProviderCatalogs()
     .then((changed) => { if (changed) send('providers:changed', null) })
     .catch((e) => log.warn('تعذّر تحديث كتالوجات المزوّدين', String(e)))
@@ -171,6 +173,7 @@ app.on('before-quit', (e) => {
   for (const s of allLive()) s.save()
   processes.killAll()
   desktopController.shutdown()
+  shutdownIntegrations()
   flushOnQuit()
   if (quitFlushed) return
   e.preventDefault()

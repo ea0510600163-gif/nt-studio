@@ -1,4 +1,4 @@
-import { FolderKanban, History, MessageSquare, Moon, Settings2, Sparkles, Sun, Trash2 } from 'lucide-react'
+import { FolderKanban, History, MessageSquare, Moon, Plug, Settings2, Sparkles, Sun, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { confirmAction, trapDialogFocus } from './ConfirmDialog'
 import { useLang } from '@/lib/i18n'
@@ -70,6 +70,7 @@ export default function WorkspaceRail({ onLayout }: {
       <div className="rail-spacer" />
       <button className="rail-action" aria-label={lang === 'ar' ? 'المشاريع' : 'Projects'} title={lang === 'ar' ? 'المشاريع' : 'Projects'} onClick={() => setOverlay('projects')}><FolderKanban size={18} /><span>{lang === 'ar' ? 'المشاريع' : 'Projects'}</span></button>
       <button className="rail-action" aria-label={lang === 'ar' ? 'المهارات' : 'Skills'} title={lang === 'ar' ? 'المهارات والبرومنت' : 'Skills & prompts'} onClick={() => openSettingsTab('skills')}><Sparkles size={18} /><span>{lang === 'ar' ? 'المهارات' : 'Skills'}</span></button>
+      <button className="rail-action" aria-label={lang === 'ar' ? 'التطبيقات والتكاملات' : 'Apps & integrations'} title={lang === 'ar' ? 'التطبيقات والتكاملات' : 'Apps & integrations'} onClick={() => setOverlay('integrations')}><Plug size={18} /><span>{lang === 'ar' ? 'التكاملات' : 'Integrations'}</span></button>
       <div className="rail-history-wrap">
         <button className="rail-action" data-active={history} aria-label={lang === 'ar' ? 'المحادثات المحفوظة' : 'Saved chats'} aria-expanded={history} onClick={() => { setHistory(!history); if (!history) void useStore.getState().refreshSessions().catch(() => useStore.getState().notify(lang === 'ar' ? 'تعذّر تحديث المحادثات' : 'Could not refresh chats', 'error')) }}><History size={18} /><span>{lang === 'ar' ? 'السجل' : 'History'}</span></button>
       </div>

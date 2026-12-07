@@ -1,6 +1,8 @@
 import { existsSync } from 'fs'
-import type { ApprovalRequest, PermissionMode } from '@shared/types'
+import type { ApprovalRequest, IntegrationApproval, PermissionMode } from '@shared/types'
+import { describeOperation } from '@shared/integrations'
 import { getWindow, send } from '../bus'
+import { integrationToolEntry } from '../integrations/toolIndex'
 import { clip, resolvePath, uid } from '../util/index'
 import { isSensitivePath } from '../util/sensitive'
 
@@ -11,6 +13,7 @@ interface RiskVerdict {
   reason: string
   destructive: boolean
   critical: boolean
+  integration?: IntegrationApproval
 }
 
 const SAFE: RiskVerdict = { risky: false, reason: '', destructive: false, critical: false }
@@ -96,6 +99,21 @@ function resolved(args: Record<string, unknown>, key: string, cwd?: string): str
 
 function assess(toolName: string, args: unknown, cwd?: string): RiskVerdict {
   const a = (args ?? {}) as Record<string, unknown>
+  const integration = integrationToolEntry(toolName)
+  if (integration) {
+    if (integration.readOnly) return SAFE
+    return {
+      risky: true,
+      reason: '',
+      destructive: integration.destructive,
+      critical: false,
+      integration: {
+        platform: integration.platform,
+        tool: integration.tool,
+        ...describeOperation(integration.platform, { name: integration.tool, title: integration.title, readOnly: integration.readOnly, destructive: integration.destructive }, args)
+      }
+    }
+  }
   if (toolName === 'run_command') return commandRisk(String(a.command ?? ''))
   if (toolName === 'delete_path')
     return { risky: true, reason: `حذف نهائي لا يمكن التراجع عنه: ${resolved(a, 'path', cwd)}`, destructive: true, critical: true }
@@ -167,7 +185,8 @@ function requestApproval(
   reason: string,
   cwd?: string,
   signal?: AbortSignal,
-  danger = false
+  danger = false,
+  integration?: IntegrationApproval
 ): Promise<boolean> {
   if (!windowAlive()) return Promise.resolve(false)
   return new Promise<boolean>((resolve) => {
@@ -187,7 +206,8 @@ function requestApproval(
       tool: toolName,
       target: describeTarget(toolName, args, cwd),
       reason,
-      danger
+      danger,
+      integration
     }
     send('permission:request', req)
   })
@@ -208,7 +228,7 @@ export async function gateTool(o: GateOptions): Promise<string | null> {
   if (!verdict.risky) return null
   if (o.permissionMode === 'full' && !verdict.critical) return null
   o.setPhase?.('waiting')
-  const approved = await requestApproval(o.sessionId, o.toolName, o.args, verdict.reason, o.cwd, o.signal, verdict.destructive || verdict.critical)
+  const approved = await requestApproval(o.sessionId, o.toolName, o.args, verdict.reason, o.cwd, o.signal, verdict.destructive || verdict.critical, verdict.integration)
   o.setPhase?.('acting')
   return approved ? null : DENIED
 }

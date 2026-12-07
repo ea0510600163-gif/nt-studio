@@ -1,4 +1,4 @@
-import { Bot, CircleStop, Code2, FolderPlus, MessageSquare, MessageSquarePlus, MonitorPlay, Moon, OctagonX, ScrollText, Search, Settings, Sparkles, Sun, TerminalSquare } from 'lucide-react'
+import { Bot, CircleStop, Code2, FolderPlus, MessageSquare, MessageSquarePlus, MonitorPlay, Moon, OctagonX, Plug, ScrollText, Search, Settings, Sparkles, Sun, TerminalSquare } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Lang } from '@shared/types'
 import { useLang } from '@/lib/i18n'
@@ -86,6 +86,7 @@ export default function CommandPalette({ onClose, onNavigate }: { onClose: () =>
       { id: 'new-chat', g: 'cmd', label: lang === 'ar' ? 'شات جديد على نفس المشروع' : 'New chat on the same project', kw: 'شات جلسة جديدة conversation new chat', icon: <MessageSquarePlus size={16} />, run: () => void s.newChatForProject() },
       { id: 'new-project', g: 'cmd', label: lang === 'ar' ? 'مشروع جديد / المشاريع' : 'New project / Projects', kw: 'مشروع project درج drawer', icon: <FolderPlus size={16} />, run: () => s.setOverlay('projects') },
       { id: 'skills', g: 'cmd', label: lang === 'ar' ? 'إدارة المهارات وصنع مهارة جديدة' : 'Manage skills & create a new skill', kw: 'مهارات skills صانع مهارة', icon: <Sparkles size={16} />, run: () => s.openSettingsTab('skills') },
+      { id: 'integrations', g: 'cmd', label: lang === 'ar' ? 'التطبيقات والتكاملات' : 'Apps & integrations', kw: 'تكامل integrations github supabase gumroad ربط حساب', icon: <Plug size={16} />, run: () => s.setOverlay('integrations') },
       { id: 'prompts', g: 'cmd', label: lang === 'ar' ? 'تخصيص برومنت الوكلاء (Studio & Computer)' : 'Customize agent prompts (Studio & Computer)', kw: 'برومنت prompt وكيل تخصيص', icon: <Bot size={16} />, run: () => s.openSettingsTab('prompts') },
       { id: 'settings', g: 'cmd', label: lang === 'ar' ? 'الإعدادات والمزوّدون' : 'Settings & providers', kw: 'إعدادات settings مزود نموذج افتراضي model', icon: <Settings size={16} />, run: () => s.openSettingsTab('providers') },
       { id: 'theme', g: 'cmd', label: effective === 'dark' ? (lang === 'ar' ? 'الوضع النهاري' : 'Light mode') : (lang === 'ar' ? 'الوضع الليلي' : 'Dark mode'), kw: 'مظهر theme نهاري ليلي light dark', icon: effective === 'dark' ? <Sun size={16} /> : <Moon size={16} />, run: toggle },

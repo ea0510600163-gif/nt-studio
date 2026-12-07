@@ -28,7 +28,15 @@ function manualChunks(id: string): string | undefined {
 export default defineConfig({
   main: {
     resolve: { alias },
-    build: { rollupOptions: { external: ['better-sqlite3'] } }
+    build: {
+      rollupOptions: {
+        external: ['better-sqlite3'],
+        input: {
+          index: resolve('src/main/index.ts'),
+          'gumroad-mcp': resolve('src/main/integrations/gumroadServer.ts')
+        }
+      }
+    }
   },
   preload: {
     resolve: { alias }

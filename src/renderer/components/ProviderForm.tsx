@@ -1,6 +1,6 @@
-import { Check, ChevronDown, CircleAlert, LoaderCircle, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, CircleAlert, ExternalLink, KeyRound, LoaderCircle, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { PRESETS, inferModel } from '@shared/models'
+import { PRESETS, inferModel, type Preset } from '@shared/models'
 import { endpointUrl, operationForStyle } from '@shared/endpoint'
 import { isLocalBaseUrl } from '@shared/trusted'
 import type { ApiStyle, Lang, ModelInfo, ProviderPublic } from '@shared/types'
@@ -57,6 +57,48 @@ function CapNum({ label, hint, value, min, max, onCommit, float = false }: { lab
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit() } }}
       />
       <p className={`t-2xs mt-1 ${bad ? 'text-coral' : 'text-faint'}`}>{bad ? (lang === 'ar' ? `عدد ${float ? '' : 'صحيح '}بين ${num(min)} و ${num(max)}` : `A ${float ? '' : 'whole '}number between ${num(min)} and ${num(max)}`) : hint}</p>
+    </div>
+  )
+}
+
+const compact = (n: number): string => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n))
+
+function ProviderCard({ preset, active, lang, onPick }: { preset: Preset; active: boolean; lang: Lang; onPick: () => void }) {
+  const models = preset.models ?? []
+  const caps = new Set(models.flatMap((m) => [m.tools ? 'tools' : '', m.vision ? 'vision' : '']).filter(Boolean))
+  const context = models.length ? Math.max(...models.map((m) => m.contextWindow)) : 0
+  const priced = models.find((m) => m.cost)?.cost
+  const title = lang === 'ar' && preset.nameAr ? preset.nameAr : preset.name
+  return (
+    <div className="provider-card" data-on={active || undefined}>
+      <button type="button" className="provider-card-main" aria-pressed={active} onClick={onPick}>
+        <span className="provider-card-head">
+          <span className="provider-card-title">{title}</span>
+          <span className="provider-card-count num">{models.length || '—'}</span>
+        </span>
+        <span className="provider-card-url mono" dir="ltr">{preset.baseUrl.replace(/^https?:\/\//, '')}</span>
+        {preset.summary && <span className="provider-card-desc">{lang === 'ar' ? preset.summary.ar : preset.summary.en}</span>}
+        <span className="provider-card-facts">
+          {context > 0 && <span className="badge num">{compact(context)}</span>}
+          {[...caps].map((c) => <span key={c} className="badge" data-tone={c === 'vision' ? 'jade' : 'sky'}>{c === 'vision' ? (lang === 'ar' ? 'صور' : 'Vision') : (lang === 'ar' ? 'أدوات' : 'Tools')}</span>)}
+          {priced && <span className="badge num" title={lang === 'ar' ? 'إدخال/إخراج لكل مليون' : 'Input/output per million'}>${priced.input}/${priced.output}</span>}
+        </span>
+        <span className="provider-card-api">{preset.apiStyle === 'anthropic' ? 'Anthropic' : preset.apiStyle === 'responses' ? 'Responses' : (lang === 'ar' ? 'متوافقة مع OpenAI' : 'OpenAI compatible')}</span>
+      </button>
+      {(preset.keyUrl || preset.docsUrl) && (
+        <span className="provider-card-links">
+          {preset.keyUrl && (
+            <a href={preset.keyUrl} target="_blank" rel="noreferrer noopener" title={lang === 'ar' ? 'صفحة إنشاء مفتاح API' : 'Create an API key'}>
+              <KeyRound size={12} /> {lang === 'ar' ? 'المفتاح' : 'API key'} <ExternalLink size={10} />
+            </a>
+          )}
+          {preset.docsUrl && (
+            <a href={preset.docsUrl} target="_blank" rel="noreferrer noopener" title={lang === 'ar' ? 'وثائق المزوّد' : 'Provider docs'}>
+              {lang === 'ar' ? 'وثائق' : 'Docs'} <ExternalLink size={10} />
+            </a>
+          )}
+        </span>
+      )}
     </div>
   )
 }
@@ -132,10 +174,18 @@ export default function ProviderForm({ initial, onDone, onCancel }: { initial?: 
     <div className="space-y-5">
       {!initial && (
         <div>
-          <span className="label">{lang === 'ar' ? 'ابدأ من إعداد جاهز' : 'Start from a preset'}</span>
-          <div className="flex flex-wrap gap-2">
+          <div className="mb-2.5 flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <span className="label">{lang === 'ar' ? 'ابدأ من إعداد جاهز' : 'Start from a preset'}</span>
+              <p className="t-2xs text-faint">{lang === 'ar' ? 'المواصفات من وثائق المزوّد الرسمية — اختر ثم الصق المفتاح.' : 'Specs from official provider docs — pick one, then paste the key.'}</p>
+            </div>
+            <span className="badge num">{PRESETS.length} {lang === 'ar' ? 'مزوّد' : 'providers'}</span>
+          </div>
+          <div className="provider-grid">
             {PRESETS.map((p) => (
-              <button key={p.name} className="chip" data-on={baseUrl === p.baseUrl} onClick={() => { setName(p.name); setBaseUrl(p.baseUrl); setStyle(p.apiStyle); setOpencode(!!p.opencode); if (p.models) setModels(p.models) }}>{p.name}</button>
+              <ProviderCard key={p.name} preset={p} active={baseUrl === p.baseUrl} lang={lang} onPick={() => {
+                setName(p.name); setBaseUrl(p.baseUrl); setStyle(p.apiStyle); setOpencode(!!p.opencode); setModels(p.models ?? []); setErr('')
+              }} />
             ))}
           </div>
         </div>

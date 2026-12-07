@@ -8,7 +8,7 @@ import { withRetry } from '../providers/retry'
 import { Block, LlmError, LlmResult, Msg, ToolSchema } from '../providers/types'
 import { ResolvedTarget, getSettings, listVisionModel, resolveModel } from '../store/providers'
 import { db } from '../store/db'
-import { ALL_TOOLS, getTool, toSchemas } from '../tools/registry'
+import { allTools, getTool, toSchemas } from '../tools/registry'
 import type { ToolContext, ToolResult } from '../tools/types'
 import { abortError, clip, errMsg, isAbort, uid } from '../util/index'
 import { checkpoint, logToolCallTrimmed, touchProject } from '../workspace/projects'
@@ -113,7 +113,7 @@ async function runOne(s: Session, use: Extract<Block, { type: 'tool_use' }>, ctx
   emit({ t: 'tool_start', sessionId: s.id, callId: use.id, name: use.name, input: clipInput(use.input) })
   let res: ToolResult
   if (use.name === SYNTHETIC_TOOL) res = { content: `استدعاء أداة غير صالح: ${use.input?.__parse_error ?? ''}\nصيغة JSON الصحيحة مطلوبة لتنفيذ أي أداة.`, isError: true }
-  else if (!tool) res = { content: `الأداة "${use.name}" غير متاحة. المتاح: ${ALL_TOOLS.map((t) => t.name).join(', ')}`, isError: true }
+  else if (!tool) res = { content: `الأداة "${use.name}" غير متاحة. المتاح: ${allTools().map((t) => t.name).join(', ')}`, isError: true }
   else res = await executeTool(tool, use.input, ctx, use.id)
   res = { ...res, content: redact(clip(res.content, LIMITS.toolOutputChars)) }
   const ms = Date.now() - started
@@ -450,8 +450,6 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
   let emptyRetries = 0
   let truncations = 0
   let truncStalls = 0
-  const toolSchemas = toSchemas(ALL_TOOLS)
-  const toolsChars = JSON.stringify(toolSchemas).length
 
   try {
     for (let step = 1; ; step++) {
@@ -482,6 +480,8 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
       s.cumulativeSteps++
       enforceRunBudget(s, settings, step, runStartedAt)
       drainPending(s)
+      const toolSchemas = toSchemas(allTools())
+      const toolsChars = JSON.stringify(toolSchemas).length
 
       let system = await buildSystemPrompt({ settings, project: s.project, plan: s.plan, model: active.current.model, mode: s.mode, memory: memoryFor(s), display: desktopController.displayFacts() })
       let trimmed = dropStaleImages(s.messages)

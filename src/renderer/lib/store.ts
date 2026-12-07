@@ -1,12 +1,12 @@
 import { create } from 'zustand'
 import type {
-  AgentEvent, ChatItem, ComputerControlAction, ComputerState, LoadedSession, ModelRef, Phase, PreviewState, ProjectInfo, ProviderPublic, SessionInfo, SessionMode, Settings, SkillInfo, TodoItem
+  AgentEvent, ChatItem, ComputerControlAction, ComputerState, IntegrationId, IntegrationState, LoadedSession, ModelRef, Phase, PreviewState, ProjectInfo, ProviderPublic, SessionInfo, SessionMode, Settings, SkillInfo, TodoItem
 } from '@shared/types'
 import { validateImages } from '@shared/images'
 import { isEnglish } from './lang'
 
 export type Tab = 'preview' | 'code' | 'terminal' | 'log'
-type Overlay = null | 'projects' | 'settings' | 'provider' | 'sessions'
+type Overlay = null | 'projects' | 'settings' | 'provider' | 'sessions' | 'integrations'
 export type SettingsTab = 'providers' | 'prompts' | 'skills' | 'system'
 
 export interface LogEntry {
@@ -31,6 +31,7 @@ interface State {
   activeSkill: SkillInfo | null
   settingsTab: SettingsTab
   projects: ProjectRow[]
+  integrations: IntegrationState[]
   sessionId: string | null
   project: ProjectInfo | null
   items: ChatItem[]
@@ -58,6 +59,12 @@ interface State {
   bootstrap(): Promise<void>
   refreshProviders(): Promise<void>
   refreshProjects(): Promise<void>
+  refreshIntegrations(): Promise<void>
+  connectIntegration(id: IntegrationId): Promise<void>
+  submitIntegrationToken(id: IntegrationId, token: string): Promise<void>
+  cancelIntegration(id: IntegrationId): Promise<void>
+  disconnectIntegration(id: IntegrationId): Promise<void>
+  refreshIntegration(id: IntegrationId): Promise<void>
   refreshSessions(): Promise<void>
   refreshSkills(): Promise<void>
   saveSkill(input: { id: string; label: string; labelAr?: string; description: string; descriptionAr?: string; content: string }): Promise<SkillInfo>
@@ -134,6 +141,7 @@ export const useStore = create<State>((set, get) => ({
   activeSkill: null,
   settingsTab: 'providers',
   projects: [],
+  integrations: [],
   sessionId: null,
   project: null,
   items: [],
@@ -189,6 +197,7 @@ export const useStore = create<State>((set, get) => ({
       nt.on<string>('ui:focus', (t) => { if (t === 'preview') set({ tab: 'preview' }) }),
       nt.on('providers:changed', () => void get().refreshProviders()),
       nt.on('skills:changed', () => void get().refreshSkills()),
+      nt.on<IntegrationState[]>('integrations:changed', (list) => set({ integrations: list })),
       nt.on('fs:changed', () => get().bumpTreeRev())
     ]
     void get().refreshSessions().catch(() => get().notify(en() ? 'Failed to load chat history' : 'تعذّر تحميل سجل المحادثات', 'error'))
@@ -211,6 +220,7 @@ export const useStore = create<State>((set, get) => ({
         nt.skills.list().catch(() => [])
       ])
       set({ providers, settings, defaultPrompts, skills })
+      set({ integrations: await nt.integrations.list().catch(() => []) })
       set({ preview: await nt.preview.state() })
       if (nt.computer) {
         try { set({ computer: await nt.computer.state() }) } catch {}
@@ -229,6 +239,24 @@ export const useStore = create<State>((set, get) => ({
   },
   async refreshProjects() {
     set({ projects: await window.nt.projects.list() })
+  },
+  async refreshIntegrations() {
+    set({ integrations: await window.nt.integrations.list() })
+  },
+  async connectIntegration(id) {
+    set({ integrations: await window.nt.integrations.connect(id) })
+  },
+  async submitIntegrationToken(id, token) {
+    set({ integrations: await window.nt.integrations.submitToken(id, token) })
+  },
+  async cancelIntegration(id) {
+    set({ integrations: await window.nt.integrations.cancel(id) })
+  },
+  async disconnectIntegration(id) {
+    set({ integrations: await window.nt.integrations.disconnect(id) })
+  },
+  async refreshIntegration(id) {
+    set({ integrations: await window.nt.integrations.refresh(id) })
   },
   async refreshSessions() {
     set({ sessions: await window.nt.sessions.list() })
