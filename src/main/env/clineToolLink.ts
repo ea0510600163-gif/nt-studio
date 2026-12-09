@@ -45,6 +45,47 @@ export function parseClineModels(text: string): string[] {
   }
 }
 
+export interface ClineProviderEntry {
+  provider: string
+  model: string
+  apiKey?: string
+}
+
+const SECRET_KEYS: Record<string, string> = {
+  groq: 'groqApiKey',
+  openrouter: 'openRouterApiKey',
+  gemini: 'geminiApiKey',
+  openai: 'openAiApiKey',
+  'openai-compatible': 'openAiApiKey',
+  cline: 'clineApiKey'
+}
+
+export function parseClineProviders(text: string): ClineProviderEntry[] {
+  try {
+    const root = rec(JSON.parse(text))
+    const providers = rec(root.providers)
+    const out: ClineProviderEntry[] = []
+    for (const value of Object.values(providers)) {
+      const settings = rec(rec(value).settings)
+      const provider = typeof settings.provider === 'string' ? settings.provider : ''
+      const model = typeof settings.model === 'string' ? settings.model.trim() : ''
+      if (!provider || !model) continue
+      out.push({ provider, model, ...(typeof settings.apiKey === 'string' && settings.apiKey ? { apiKey: settings.apiKey } : {}) })
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+export function clineKeyFor(entry: ClineProviderEntry, secrets: Record<string, unknown>): string {
+  if (entry.apiKey) return entry.apiKey
+  const named = SECRET_KEYS[entry.provider]
+  if (named && typeof secrets[named] === 'string') return secrets[named] as string
+  const generic = secrets[`${entry.provider}ApiKey`]
+  return typeof generic === 'string' ? generic : ''
+}
+
 export type ClineEvent =
   | { kind: 'text'; text: string }
   | { kind: 'thinking'; text: string }

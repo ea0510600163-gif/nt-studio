@@ -41,6 +41,10 @@ export async function callLlm(req: LlmRequest, h: LlmHandlers): Promise<LlmResul
     const { runClineTool } = await import('./clineTool')
     return finishCall(req, runClineTool(req, h))
   }
+  if (req.target.provider.tool === 'kilo') {
+    const { runKiloTool } = await import('./kiloTool')
+    return finishCall(req, runKiloTool(req, h))
+  }
   const native = req.target.model.tools && req.tools.length > 0
   const onThinking = h.onThinking ?? (() => {})
   const onToolStart = h.onToolStart ?? (() => {})

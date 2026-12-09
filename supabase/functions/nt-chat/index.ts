@@ -47,12 +47,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   const supabaseUrl = env('SUPABASE_URL')
   const { publishable, secret } = supabaseKeys()
-  const upstreamBase = env('UPSTREAM_BASE_URL')
+  // Experimental defaults match supabase/.env.example; set the env vars to override.
+  const upstreamBase = env('UPSTREAM_BASE_URL', 'https://api.subq.ai/v1')
   const upstreamKey = env('UPSTREAM_API_KEY')
-  const upstreamModel = env('UPSTREAM_MODEL')
-  const rates = creditRates()
+  const upstreamModel = env('UPSTREAM_MODEL', 'subq-savant-1.4')
+  const rates = creditRates() ?? { inputPerMillion: 0.14, outputPerMillion: 0.28, creditUsd: 0.001 }
 
-  if (!supabaseUrl || !publishable || !secret || !upstreamBase || !upstreamKey || !upstreamModel || !rates) {
+  if (!supabaseUrl || !publishable || !secret || !upstreamKey) {
     return json({ error: 'server_not_configured' }, 500)
   }
 

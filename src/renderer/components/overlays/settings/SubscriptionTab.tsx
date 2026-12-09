@@ -3,6 +3,7 @@ import { ExternalLink, KeyRound, LoaderCircle, RefreshCw, Wallet } from 'lucide-
 import type { AccountState, AccountWallet, AccountWalletEvent } from '@shared/ipc'
 import { useLang, L } from '@/lib/i18n'
 import { SectionCard } from '@/components/settingsShared'
+import { confirmAction } from '@/components/ConfirmDialog'
 
 export default function SubscriptionTab() {
   const { lang } = useLang()
@@ -52,6 +53,17 @@ export default function SubscriptionTab() {
   const signOut = async () => {
     setBusy(true)
     try { await window.nt.account.signOut() } catch { setError(true) } finally { setBusy(false) }
+  }
+  const eraseAccount = async () => {
+    const ok = await confirmAction({
+      title: L(lang, 'حذف الحساب نهائياً؟', 'Delete account permanently?'),
+      message: L(lang, 'سيتم حذف حسابك وكل بياناته نهائياً ولا يمكن استعادته.', 'Your account and all its data will be permanently deleted. This cannot be undone.'),
+      confirmLabel: L(lang, 'حذف نهائي', 'Delete permanently'),
+      tone: 'coral'
+    })
+    if (!ok) return
+    setBusy(true)
+    try { await window.nt.account.deleteAccount() } catch { setError(true) } finally { setBusy(false) }
   }
   const activateLicense = async () => {
     const key = licenseKey.trim()
@@ -121,6 +133,10 @@ export default function SubscriptionTab() {
           <button className="btn" disabled={busy} onClick={() => { setBusy(true); void window.nt.account.openCheckout(null).catch(() => setError(true)).finally(() => setBusy(false)) }}><ExternalLink size={14} /> {L(lang, 'عرض الباقات', 'View plans')}</button>
           <button className="btn" disabled={busy} onClick={() => void signOut()}>{L(lang, 'تسجيل الخروج', 'Sign out')}</button>
         </div>
+        {account?.authenticated && <div className="mt-6 border-t border-hair pt-4">
+          <p className="set-hint">{L(lang, 'حذف الحساب يمحو نهائياً: المحادثات السحابية والرصيد والاشتراك وبيانات الاستخدام. لا يمكن التراجع.', 'Deleting your account permanently erases cloud chats, credits, subscription and usage data. This cannot be undone.')}</p>
+          <button className="btn btn-danger mt-2" disabled={busy} onClick={() => void eraseAccount()}>{L(lang, 'حذف الحساب نهائياً', 'Delete account permanently')}</button>
+        </div>}
       </SectionCard>
     </div>
   )

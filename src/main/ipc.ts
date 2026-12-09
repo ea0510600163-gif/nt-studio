@@ -1,4 +1,4 @@
-import { accountState, accountWallet, activateAccountLicense, openAccountCheckout, signOutAccount, startAccountSignIn } from './account'
+import { accountState, accountWallet, activateAccountLicense, deleteAccount, openAccountCheckout, signOutAccount, startAccountSignIn } from './account'
 import { deleteAccountChats } from './accountSync'
 import { app, dialog, ipcMain, shell } from 'electron'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'fs'
@@ -108,6 +108,7 @@ export function registerIpc() {
   h('account:signIn', () => startAccountSignIn())
   h('account:openCheckout', (_e, plan: string | null) => openAccountCheckout(plan === 'starter' || plan === 'plus' || plan === 'pro' ? plan : null))
   h('account:signOut', () => signOutAccount())
+  h('account:delete', () => deleteAccount())
 
   h('providers:list', () => listProviders())
   h('providers:save', (_e, input: ProviderInput) => {

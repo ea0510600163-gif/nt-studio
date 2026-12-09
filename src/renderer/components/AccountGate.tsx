@@ -40,6 +40,9 @@ export default function AccountGate({ children }: { children: React.ReactNode })
         <p className="mt-2 max-w-[44ch] text-center t-sm text-mute">
           {L(lang, 'سجّل الدخول عبر المتصفح لربط حسابك واشتراكك بهذا الجهاز.', 'Sign in through your browser to connect your account and subscription to this device.')}
         </p>
+        <p className="mt-3 max-w-[46ch] text-center t-sm text-mute">
+          {L(lang, 'اشتركت من المتصفح قبل تثبيت Pilot؟ سجّل بنفس البريد وسيظهر رصيدك ومحادثاتك فوراً.', 'Subscribed in the browser before installing Pilot? Sign in with the same email and your credits and chats appear right away.')}
+        </p>
         {!account && !failed && <p role="status" className="mt-5 flex items-center gap-2 t-sm text-mute"><LoaderCircle size={15} className="spin" />{L(lang, 'جارٍ التحقق من حالة الحساب…', 'Checking account status…')}</p>}
       </main>
 

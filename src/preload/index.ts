@@ -11,7 +11,8 @@ const api: NtApi = {
     activateLicense: (licenseKey) => inv('account:activateLicense', licenseKey),
     signIn: () => inv('account:signIn'),
     openCheckout: (plan: string | null) => inv('account:openCheckout', plan),
-    signOut: () => inv('account:signOut')
+    signOut: () => inv('account:signOut'),
+    deleteAccount: () => inv('account:delete')
   },
   providers: {
     list: () => inv('providers:list'),

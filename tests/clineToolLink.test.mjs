@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseClineLine, parseClineModels } from '../src/main/env/clineToolLink.ts'
+import { clineKeyFor, parseClineLine, parseClineModels, parseClineProviders } from '../src/main/env/clineToolLink.ts'
 
 const providers = JSON.stringify({
   version: 1,
@@ -16,6 +16,16 @@ const providers = JSON.stringify({
 test('نماذج Cline من إعداداتها مع تقديم المستخدم الأخير', () => {
   assert.deepEqual(parseClineModels(providers), ['llama-3.3-70b', 'custom-model-1', 'cline-model-x'])
   assert.deepEqual(parseClineModels('broken'), [])
+})
+
+test('مزودو Cline ومفاتيحهم تُقرأ من ملفات الأداة المحلية', () => {
+  const entries = parseClineProviders(providers)
+  assert.equal(entries.length, 3)
+  assert.deepEqual(entries.map((e) => e.provider), ['openai-compatible', 'groq', 'cline'])
+  const groq = entries.find((e) => e.provider === 'groq')
+  assert.equal(clineKeyFor(groq, { groqApiKey: 'fixture-groq-key' }), 'fixture-groq-key')
+  assert.equal(clineKeyFor({ provider: 'groq', model: 'm', apiKey: 'inline-key' }, {}), 'inline-key')
+  assert.equal(clineKeyFor({ provider: 'unknown-prov', model: 'm' }, {}), '')
 })
 
 test('أسطر NDJSON: نتيجة نهائية وأحداث نصية وأخطاء', () => {

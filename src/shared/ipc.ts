@@ -88,6 +88,7 @@ export interface NtApi {
     activateLicense(licenseKey: string): Promise<AccountActivation>
     signIn(): Promise<void>
     signOut(): Promise<void>
+    deleteAccount(): Promise<void>
     openCheckout(plan: string | null): Promise<void>
   }
   providers: {

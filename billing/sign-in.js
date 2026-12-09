@@ -14,6 +14,7 @@ const copy = {
   github: ['المتابعة مع GitHub', 'Continue with GitHub'],
   email: ['البريد الإلكتروني', 'Email address'],
   emailButton: ['أرسل رابط الدخول بريديًا', 'Email me a sign-in link'],
+  remembered: ['سنرسل الرابط إلى بريدك المحفوظ على هذا الجهاز.', 'We will send the link to your remembered email on this device.'],
   welcome: ['رصيدك واشتراكاتك بانتظارك — سجّل الدخول وستجد كل شيء كما تركته.', 'Your credits and subscriptions are waiting — sign in and pick up right where you left off.'],
   loading: ['جارٍ التحقق من طرق الدخول…', 'Checking sign-in methods…'],
   unavailable: ['التسجيل قيد التجهيز مؤقتًا. يمكنك تصفح الموقع والباقات بحرية.', 'Sign-in is being set up right now. You can browse the site and plans freely.'],
@@ -60,16 +61,24 @@ const options = document.getElementById('auth-options')
 const actions = document.getElementById('auth-actions')
 const openStudio = document.getElementById('open-studio')
 const continuePlan = document.getElementById('continue-plan')
+const rememberedHint = document.getElementById('remembered-hint')
 let statusKey = 'loading'
 let providers
 let session
 let pendingPlan
 
-const label = siteLanguage(copy, (t) => { status.textContent = t(statusKey) })
+const label = siteLanguage(copy, (t) => {
+  status.textContent = t(statusKey)
+  if (rememberedHint && !rememberedHint.hidden) rememberedHint.textContent = t('remembered')
+})
 function announce(key) {
   statusKey = key
   status.dataset.state = key
   status.textContent = label(key)
+}
+if (email.value && rememberedHint) {
+  rememberedHint.hidden = false
+  rememberedHint.textContent = label('remembered')
 }
 
 function base64url(bytes) {

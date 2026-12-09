@@ -22,6 +22,7 @@ siteLanguage({
   nav: ['التنقل الرئيسي', 'Main navigation'],
   features: ['الإمكانات', 'Features'],
   plans: ['الباقات', 'Plans'],
+  subscribeNow: ['اشترك الآن — من $2.99 شهريًا', 'Subscribe now — from $2.99/mo'],
   signIn: ['تسجيل الدخول', 'Sign in'],
   platform: ['مساحة عمل ذكاء اصطناعي لسطح مكتب Windows', 'An AI workspace for your Windows desktop'],
   headline: ['ذكاء اصطناعي لا يكتفي بالاقتراح — ينفّذ على جهازك', 'AI that does more than suggest — it gets things done on your PC'],

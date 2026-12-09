@@ -1,6 +1,10 @@
 import { spawn, execSync } from 'node:child_process'
-import { parseClineLine, resolveToolCmd } from '../env/clineToolLink'
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { clineKeyFor, parseClineLine, parseClineProviders, resolveToolCmd } from '../env/clineToolLink'
 import { abortError, errMsg } from '../util/index'
+import { registerSecret } from '../logger'
 import type { Block, LlmHandlers, LlmRequest, LlmResult } from './types'
 import { LlmError } from './types'
 
@@ -13,8 +17,20 @@ async function workspaceCwd(): Promise<string> {
   }
 }
 
-function taskText(req: LlmRequest): string {
-  let lastUser = ''
+function clineConfigRoot(): string {
+  return process.env.CLINE_DIR ? join(process.env.CLINE_DIR, 'data') : join(homedir(), '.cline', 'data')
+}
+
+function readJson(path: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function lastUserText(req: LlmRequest): string {
   for (let i = req.messages.length - 1; i >= 0; i--) {
     const msg = req.messages[i]
     if (msg.role !== 'user') continue
@@ -22,27 +38,46 @@ function taskText(req: LlmRequest): string {
       .map((b) => (b.type === 'text' ? b.text : b.type === 'tool_result' ? b.content : ''))
       .join('\n')
       .trim()
-    if (text) {
-      lastUser = text
-      break
-    }
+    if (text) return text
   }
-  if (!lastUser) return ''
-  return `${req.system}\n\n---\n${lastUser}`
+  return ''
+}
+
+const MAX_TASK_CHARS = 24000
+
+function boundedTask(system: string, user: string): string {
+  const full = `${system}\n\n---\n${user}`
+  if (full.length <= MAX_TASK_CHARS) return full
+  const head = system.slice(0, 6000)
+  const tail = user.slice(-(MAX_TASK_CHARS - head.length - 64))
+  return `${head}\n\n---\n${tail}`
 }
 
 export async function runClineTool(req: LlmRequest, h: LlmHandlers): Promise<LlmResult> {
   if (req.signal.aborted) throw abortError()
   const cmd = resolveToolCmd('cline')
   if (!cmd) throw new LlmError('أداة Cline غير مثبّتة على هذا الجهاز (لا يوجد أمر cline في PATH)', undefined, false)
-  const task = taskText(req)
-  if (!task) throw new LlmError('لا يوجد نص لإرساله إلى أداة Cline', undefined, false)
+  const userText = lastUserText(req)
+  if (!userText) throw new LlmError('لا يوجد نص لإرساله إلى أداة Cline', undefined, false)
+  const task = boundedTask(req.system, userText)
+  const modelId = req.target.model.id
+  const providers = parseClineProviders(JSON.stringify(readJson(join(clineConfigRoot(), 'settings', 'providers.json'))))
+  const entry = providers.find((p) => p.model === modelId) ?? providers[0]
+  const secrets = readJson(join(clineConfigRoot(), 'secrets.json'))
+  const key = entry ? clineKeyFor(entry, secrets) : ''
+  if (key) registerSecret(key)
   const cwd = await workspaceCwd()
   const quoted = /\s/.test(cmd) ? `"${cmd}"` : cmd
   const args = ['--json', '--auto-approve', 'true', '-c', cwd]
-  const modelId = req.target.model.id
-  if (modelId && modelId !== 'cline') args.push('-m', modelId)
-  const proc = spawn('cmd.exe', ['/d', '/s', '/c', quoted, ...args], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], cwd })
+  if (entry) {
+    args.push('-P', entry.provider)
+    if (key) args.push('-k', key)
+    if (entry.model) args.push('-m', entry.model)
+  } else if (modelId && modelId !== 'cline') {
+    args.push('-m', modelId)
+  }
+  args.push(task)
+  const proc = spawn('cmd.exe', ['/d', '/s', '/c', quoted, ...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], cwd })
   const killTree = () => {
     try {
       execSync(`taskkill /PID ${proc.pid} /T /F`, { stdio: 'ignore' })
@@ -74,7 +109,6 @@ export async function runClineTool(req: LlmRequest, h: LlmHandlers): Promise<Llm
   }
 
   try {
-    proc.stdin?.end(task)
     proc.stdout?.on('data', (d: Buffer) => {
       buffer += d.toString()
       let nl: number
@@ -102,6 +136,7 @@ export async function runClineTool(req: LlmRequest, h: LlmHandlers): Promise<Llm
     req.signal.removeEventListener('abort', onAbort)
   }
   if (req.signal.aborted) throw abortError()
+  if (errorText && (!finalText.trim() || finalText.includes(errorText))) throw new LlmError(`Cline: ${errorText}`, undefined, true)
   const text = finalText.trim() ? finalText : streamed
   if (!text.trim()) throw new LlmError(errorText ? `Cline: ${errorText}` : 'لم يرجع Cline أي رد نصي', undefined, true)
   if (!streamed.startsWith(text) && text.length > streamed.length) h.onText(text.slice(streamed.length))

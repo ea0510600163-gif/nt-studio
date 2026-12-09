@@ -30,6 +30,7 @@ const copy = {
   signInContinue: ['سجّل الدخول للمتابعة', 'Sign in to continue'],
   checkoutFailed: ['تعذّر فتح صفحة الدفع هذه المرة، ولم يصلنا تأكيد شراء. حاول لاحقًا — وإن أكملت الدفع في Gumroad فعلًا فتحقق من إيصالك قبل المحاولة مجددًا كي لا تدفع مرتين.', 'Checkout could not open this time and no purchase was confirmed. Try again later — and if you did complete payment in Gumroad, check your receipt before retrying so you do not pay twice.'],
   checkoutUnavailable: ['الباقة ظاهرة للمعاينة، لكن تجهيز صفحة دفع Gumroad تعذّر هذه المرة — لم تُفتح أي صفحة دفع. حاول مجددًا بعد قليل.', 'The plan shows as previewable, but preparing your Gumroad checkout failed this time — no checkout page was opened. Try again shortly.'],
+  checkoutExpired: ['انتهت صلاحية جلسة الدفع هذه. سجّل الدخول مجدداً ثم تابع إلى الدفع.', 'This checkout session expired. Sign in again, then continue to payment.'],
   checkoutPending: ['جارٍ تجهيز صفحة دفع آمنة عبر Gumroad…', 'Preparing secure Gumroad checkout…'],
   retry: ['إعادة المحاولة', 'Try again'],
   month: ['/ شهريًا', '/ month'],
@@ -77,6 +78,7 @@ let statusKey = 'loading'
 let checkoutBusy = false
 let reviewedPlan
 const dialog = document.getElementById('review')
+dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close() })
 const pay = document.getElementById('go-pay')
 const reviewStatus = document.getElementById('review-status')
 
@@ -219,13 +221,24 @@ async function checkout(plan) {
       body: JSON.stringify({ plan, ticket }),
       signal: AbortSignal.timeout(8000)
     })
+    if (response.status === 410) {
+      ticket = null
+      pay.textContent = msg('signInContinue')
+      throw new Error('checkout_expired')
+    }
     if (!response.ok) throw new Error(response.status === 503 ? 'checkout_unavailable' : 'checkout')
     const url = new URL((await response.json()).url)
     if (url.protocol !== 'https:' || !/^[a-z0-9-]+[.]gumroad[.]com$/.test(url.hostname) ||
         url.port || url.username || url.password || !/^\/l\/[a-zA-Z0-9_-]+$/.test(url.pathname)) throw new Error('checkout')
     location.assign(url.href)
   } catch (error) {
-    reviewStatus.textContent = msg(error instanceof Error && error.message === 'checkout_unavailable' ? 'checkoutUnavailable' : 'checkoutFailed')
+    reviewStatus.textContent = msg(
+      error instanceof Error && error.message === 'checkout_unavailable'
+        ? 'checkoutUnavailable'
+        : error instanceof Error && error.message === 'checkout_expired'
+          ? 'checkoutExpired'
+          : 'checkoutFailed'
+    )
   } finally {
     checkoutBusy = false
     pay.disabled = false

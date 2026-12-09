@@ -187,3 +187,28 @@ test('البريد يُحفظ بعد الخروج ويُمرّر لصفحة ال
     await account.signOutAccount()
   } finally { globalThis.fetch = originalFetch }
 })
+
+test('deleteAccount يحذف الحساب خادمياً ثم يمسح الجلسة محلياً مع بقاء البريد المحفوظ', async () => {
+  let deletedAuth = null
+  globalThis.fetch = async (url, options = {}) => {
+    const u = String(url)
+    if (u.includes('/logout')) return new Response(null, { status: 204 })
+    if (u.includes('grant_type=pkce')) return Response.json({ access_token: 'access-delete', refresh_token: 'refresh-delete', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'user-delete', email: 'delete@example.test', email_confirmed_at: '2026-01-01' } })
+    if (u.includes('/functions/v1/account-delete')) {
+      deletedAuth = options.headers?.authorization
+      return Response.json({ status: 'deleted' })
+    }
+    throw new Error('unexpected fetch: ' + u)
+  }
+  try {
+    await account.startAccountSignIn()
+    const frag = new URLSearchParams(new URL(opened).hash.slice(1))
+    await account.handleAccountLink(`nt-studio://account/sign-in?code=${'d'.repeat(32)}&state=${frag.get('state')}`)
+    assert.equal((await account.accountState()).email, 'delete@example.test')
+    await account.deleteAccount()
+    assert.equal(deletedAuth, 'Bearer access-delete')
+    const after = await account.accountState()
+    assert.equal(after.authenticated, false)
+    assert.equal(after.lastEmail, 'delete@example.test')
+  } finally { globalThis.fetch = originalFetch }
+})

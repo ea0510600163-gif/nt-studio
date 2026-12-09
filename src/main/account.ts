@@ -154,6 +154,20 @@ export async function activateAccountLicense(licenseKey: string): Promise<Accoun
   return { status: data.status as AccountActivation['status'], delta: Number.isSafeInteger(data.delta) ? data.delta as number : undefined }
 }
 
+export async function deleteAccount(): Promise<void> {
+  const token = await accountAccessToken()
+  if (!token) throw new Error('account_required')
+  const response = await fetch(`${ACCOUNT_SERVICE_URL}/functions/v1/account-delete`, {
+    method: 'POST',
+    headers: { apikey: ACCOUNT_PUBLISHABLE_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: '{}',
+    signal: AbortSignal.timeout(30000)
+  })
+  const data = await response.json().catch(() => null) as { status?: unknown; error?: unknown } | null
+  if (!response.ok || data?.status !== 'deleted') throw new Error(typeof data?.error === 'string' ? `account_delete_${data.error}` : 'account_delete_unavailable')
+  await signOutAccount()
+}
+
 export async function openAccountCheckout(plan: string | null): Promise<void> {
   const token = await accountAccessToken()
   if (!token) throw new Error('account_required')

@@ -392,3 +392,20 @@ h1 {
 .footer { gap: var(--spacing-3); flex-wrap: wrap; }
 .ticker { direction: ltr; }
 .nav-account[data-bridge="true"] { max-inline-size: 13rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Continuity polish ─────────────────────────────────────── */
+html { scroll-behavior: smooth; }
+.plan:focus-within { border-color: var(--accent); }
+.plan .button { margin-block-start: var(--spacing-1); }
+.sticky-cta { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+@media (max-width: 760px) {
+  body { padding-block-end: 4.75rem; }
+  .sticky-cta {
+    display: flex; position: fixed; z-index: 40;
+    inset-inline: 1rem; inset-block-end: calc(.75rem + env(safe-area-inset-bottom));
+    box-shadow: 0 1rem 2.5rem rgba(0, 0, 0, .55);
+  }
+}

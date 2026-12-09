@@ -33,6 +33,7 @@ import {
   toolModelInfo
 } from './opencodeToolLink'
 import { CLINE_TOOL_AGENT_ID, CLINE_TOOL_NAME, CLINE_TOOL_PROVIDER_ID, clineModelInfo, parseClineModels, resolveToolCmd } from './clineToolLink'
+import { KILO_TOOL_AGENT_ID, KILO_TOOL_NAME, KILO_TOOL_PROVIDER_ID, freeKiloModels, isFreeKiloModel, kiloModelInfo, parseKiloModelLines } from './kiloToolLink'
 
 const readText = (path: string): string | null => {
   try {
@@ -175,9 +176,57 @@ async function linkClineTool(modelIds: string[]): Promise<ProviderPublic> {
   })
 }
 
+async function listKiloModels(): Promise<string[]> {
+  if (!resolveToolCmd('kilo')) return []
+  try {
+    const r = await exec('kilo', ['models'], { shell: true, timeout: 30000 })
+    if (r.code !== 0) return []
+    return parseKiloModelLines(r.stdout)
+  } catch {
+    return []
+  }
+}
+
+async function scanKiloTool(): Promise<LocalAgentInfo> {
+  const installed = !!resolveToolCmd('kilo')
+  const modelIds = installed ? freeKiloModels(await listKiloModels()) : []
+  const linked = getProvider(KILO_TOOL_PROVIDER_ID)
+  return {
+    id: KILO_TOOL_AGENT_ID,
+    name: KILO_TOOL_NAME,
+    installed,
+    signedIn: installed,
+    account: null,
+    detail: modelIds.length ? null : 'no_models',
+    providerId: linked?.id ?? null,
+    linkedModelIds: linked?.models.map((m) => m.id) ?? [],
+    models: modelIds.map((id) => {
+      const short = id.startsWith('kilo/') ? id.slice('kilo/'.length) : id
+      const inferred = inferModel(short)
+      return { id, name: short, free: isFreeKiloModel(id), vision: inferred.vision, contextWindow: inferred.contextWindow, maxOutput: inferred.maxOutput }
+    })
+  }
+}
+
+async function linkKiloTool(modelIds: string[]): Promise<ProviderPublic> {
+  if (!resolveToolCmd('kilo')) throw new Error('أداة Kilo Code غير مثبّتة على هذا الجهاز')
+  const wanted = new Set(modelIds)
+  const models = freeKiloModels(await listKiloModels()).filter((id) => wanted.has(id)).map(kiloModelInfo)
+  if (!models.length) throw new Error('اختر نموذجاً واحداً على الأقل')
+  return saveProvider({
+    id: KILO_TOOL_PROVIDER_ID,
+    name: KILO_TOOL_NAME,
+    baseUrl: 'http://127.0.0.1',
+    apiStyle: 'openai',
+    apiKey: '',
+    models,
+    tool: 'kilo'
+  })
+}
+
 export async function scanLocalAgents(): Promise<LocalAgentInfo[]> {
-  const [deepAi, openCode, cline] = await Promise.all([scanDeepAi(), scanOpenCodeTool(), scanClineTool()])
-  return [deepAi, openCode, cline]
+  const [deepAi, openCode, cline, kilo] = await Promise.all([scanDeepAi(), scanOpenCodeTool(), scanClineTool(), scanKiloTool()])
+  return [deepAi, openCode, cline, kilo]
 }
 
 async function linkDeepAi(modelIds: string[]): Promise<ProviderPublic> {
@@ -218,5 +267,6 @@ export async function linkLocalAgent(agentId: string, modelIds: string[]): Promi
   if (agentId === DEEPAI_AGENT_ID) return linkDeepAi(modelIds)
   if (agentId === OPENCODE_TOOL_AGENT_ID) return linkOpenCodeTool(modelIds)
   if (agentId === CLINE_TOOL_AGENT_ID) return linkClineTool(modelIds)
+  if (agentId === KILO_TOOL_AGENT_ID) return linkKiloTool(modelIds)
   throw new Error('أداة غير معروفة')
 }

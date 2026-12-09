@@ -18,6 +18,8 @@ const brands: Record<string, { slug: string; tone?: string; fallback?: LucideIco
   OpenCode: { slug: 'opencode', tone: 'jade' },
   'CodeCraft API': { slug: 'codecraft', tone: 'jade', fallback: Code2 },
   'DeepAI Code': { slug: 'deepai', tone: 'brass-hi', fallback: Sparkles },
+  Cline: { slug: 'cline', tone: 'sky', fallback: Code2 },
+  'Kilo Code': { slug: 'kilocode', tone: 'sky', fallback: Code2 },
   'محلي (Ollama)': { slug: 'ollama' },
   'Ollama Cloud': { slug: 'ollama' }
 }
