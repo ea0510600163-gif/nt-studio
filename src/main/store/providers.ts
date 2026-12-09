@@ -5,7 +5,8 @@ import { OPENCODE_GO, catalogFor } from '../../shared/catalogs'
 import { isLocalBaseUrl } from '../../shared/trusted'
 import { mergeModelLists } from '../../shared/modelMeta'
 import { inferModel } from '../../shared/models'
-import { resolveHeaderTemplates } from '../../shared/endpoint'
+import { isMadarEndpoint, resolveHeaderTemplates } from '../../shared/endpoint'
+import { MADAR_ENDPOINT } from '../../shared/accountService'
 import { fetchModelList } from '../providers/llm'
 import { log, registerSecret } from '../logger'
 import { uid } from '../util/index'
@@ -66,7 +67,7 @@ function applyLiveCatalog(id: string, models: ModelInfo[]): boolean {
   if (!p || !models.length) return false
   const next = mergeModelLists(p.models, models)
   if (JSON.stringify(next) === JSON.stringify(p.models)) return false
-  db().put('providers', id, { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, models: next, opencode: p.opencode, headers: p.headers, barePath: p.barePath, tool: p.tool })
+  db().put('providers', id, { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, models: next, opencode: p.opencode, headers: p.headers, barePath: p.barePath, tool: p.tool, keyless: p.keyless })
   providersCache = null
   return true
 }
@@ -85,6 +86,24 @@ export async function refreshProviderCatalogs(): Promise<boolean> {
     }
   }
   return changed
+}
+
+const MADAR_SEED_VERSION = '2026-12-09'
+
+export function ensureMadarProvider(): boolean {
+  if (db().get<{ v: string }>('kv', 'madarSeedVersion')?.v === MADAR_SEED_VERSION) return false
+  const existing = listProviders().find((p) => isMadarEndpoint(p.baseUrl))
+  if (!existing) {
+    saveProvider({
+      id: 'madar',
+      name: 'Madar',
+      baseUrl: MADAR_ENDPOINT,
+      apiStyle: 'openai',
+      models: [{ id: 'nt-studio-madar', tools: true, vision: true, contextWindow: 128_000, apiStyle: 'openai', maxOutput: 20_000 }]
+    })
+  }
+  db().put('kv', 'madarSeedVersion', { v: MADAR_SEED_VERSION })
+  return !existing
 }
 
 export function listProviders(): ProviderPublic[] {
@@ -118,7 +137,8 @@ export function saveProvider(input: ProviderInput): ProviderPublic {
     opencode: input.opencode,
     headers: input.headers === undefined ? existing?.headers : cleanHeaders(input.headers),
     barePath: input.barePath === undefined ? existing?.barePath : input.barePath,
-    tool: input.tool === undefined ? existing?.tool : input.tool
+    tool: input.tool === undefined ? existing?.tool : input.tool,
+    keyless: input.keyless === undefined ? existing?.keyless : input.keyless
   }
   db().put('providers', id, stored)
   if (apiKey) {
@@ -174,7 +194,7 @@ export function getKey(id: string): string {
 }
 
 export interface ResolvedTarget {
-  provider: { id: string; name: string; baseUrl: string; apiStyle: 'openai' | 'anthropic' | 'responses'; apiKey: string; opencode?: boolean; headers?: Record<string, string>; barePath?: boolean; tool?: string }
+  provider: { id: string; name: string; baseUrl: string; apiStyle: 'openai' | 'anthropic' | 'responses'; apiKey: string; opencode?: boolean; headers?: Record<string, string>; barePath?: boolean; tool?: string; keyless?: boolean }
   model: ModelInfo
 }
 
@@ -189,15 +209,15 @@ export function resolveModel(ref: ModelRef | null | undefined): ResolvedTarget |
     : base
   model.id = ref.modelId
   const apiKey = getKey(p.id)
-  return { provider: { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, apiKey, opencode: p.opencode, headers: resolveHeaderTemplates(p.headers, apiKey), barePath: p.barePath, tool: p.tool }, model }
+  return { provider: { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, apiKey, opencode: p.opencode, headers: resolveHeaderTemplates(p.headers, apiKey), barePath: p.barePath, tool: p.tool, keyless: p.keyless }, model }
 }
 
 export function listVisionModel(): ResolvedTarget | null {
   for (const p of listProviders()) {
     const key = getKey(p.id)
-    if (!key && !isLocalBaseUrl(p.baseUrl)) continue
+    if (!key && !p.keyless && !isLocalBaseUrl(p.baseUrl)) continue
     const m = p.models.find((x) => x.vision)
-    if (m) return { provider: { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, apiKey: key, opencode: p.opencode, headers: resolveHeaderTemplates(p.headers, key), barePath: p.barePath, tool: p.tool }, model: m }
+    if (m) return { provider: { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, apiKey: key, opencode: p.opencode, headers: resolveHeaderTemplates(p.headers, key), barePath: p.barePath, tool: p.tool, keyless: p.keyless }, model: m }
   }
   return null
 }

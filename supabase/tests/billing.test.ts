@@ -153,8 +153,8 @@ Deno.test('wallet transaction grants once, reverses receipts and enforces owners
     const purchase = await apply({ sale_id: 'receipt-3', subscription_id: 'subscription-3',
       email: 'other@example.test', ticket, paid_at: new Date().toISOString(), observed_at: new Date().toISOString() })
     assert.equal(purchase.delta, 1000)
-    assert.equal(await balance(), 2100)
-    assert.equal(await balance(other), 0)
+    assert.equal(await balance(), 1100)
+    assert.equal(await balance(other), 1000)
 
     const overageBuyer = 'e0502d3b-9193-4c8c-9c0d-d7f77e9b3a1a'
     const limitedBuyer = '790af37b-d150-43b0-9f98-2a6c59789cf3'

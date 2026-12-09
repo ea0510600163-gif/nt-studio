@@ -55,7 +55,7 @@ export const PRESETS: Preset[] = [
     nameAr: 'مدار',
     baseUrl: MADAR_ENDPOINT,
     apiStyle: 'openai',
-    models: [m('nt-studio-madar', 128_000, 20_000)]
+    models: [m('nt-studio-madar', 128_000, 20_000, { vision: true })]
   },
   {
     name: 'OpenAI',

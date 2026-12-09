@@ -13,7 +13,7 @@ import { flushPreviewCookies } from './preview/logins'
 import { initIntegrations, shutdownIntegrations } from './integrations/hub'
 import { flushOnQuit } from './store/db'
 import { scheduleAccountChatPull } from './accountSync'
-import { getSettings, syncOpencodeCatalog, refreshProviderCatalogs, warmSecrets } from './store/providers'
+import { ensureMadarProvider, getSettings, syncOpencodeCatalog, refreshProviderCatalogs, warmSecrets } from './store/providers'
 import { allLive } from './agent/session'
 import { processes } from './tools/processes'
 import { ensureRoot } from './workspace/projects'
@@ -62,6 +62,7 @@ function initializeRuntime() {
   checkForUpdates()
   scheduleAccountChatPull()
   try { ensureRoot() } catch (e) { log.error('تعذّر إنشاء مساحة العمل', String(e)) }
+  try { if (ensureMadarProvider()) send('providers:changed', null) } catch (e) { log.warn('تعذّر إضافة نموذج مدار الافتراضي', String(e)) }
   try { syncOpencodeCatalog() } catch (e) { log.warn('تعذّر تحديث كتالوج OpenCode Go', String(e)) }
   try { warmSecrets() } catch (e) { log.warn('تعذّر تهيئة المفاتيح', String(e)) }
   try { initIntegrations() } catch (e) { log.warn('تعذّر استعادة التكاملات', String(e)) }

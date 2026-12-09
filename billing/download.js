@@ -19,5 +19,6 @@ siteLanguage({
   step2Body: ['افتح ملف التثبيت واتبع الخطوات الظاهرة — بدون إضافات وبدون تعقيد.', 'Open the installer and follow the on-screen steps — no extras, no fuss.'],
   step3Title: ['افتح أول مشروع', 'Open your first project'],
   step3Body: ['شغّل Pilot وسجّل بنفس البريد الذي اشتركت به — سيظهر رصيدك ومحادثاتك فوراً. ثم افتح مشروعك وقل للمساعد ما تريد بناؤه.', 'Launch Pilot and sign in with the same email you subscribed with — your credits and chats appear instantly. Then open your project and tell the agent what to build.'],
+  tryDemo: ['أو جرّب نسخة المتصفح أولاً', 'Or try the web demo first'],
   release: ['تفاصيل الإصدار على GitHub', 'Release details on GitHub']
 })
