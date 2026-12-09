@@ -2,11 +2,13 @@ import { Activity, Bot, CheckCircle2, Circle, Crosshair, Hand, ListChecks, Minim
 import { useStore } from '@/lib/store'
 import { useLang } from '@/lib/i18n'
 import { formatElapsed, statusMeta } from '@/lib/computerUi'
+import { ROBOT_POSE_IMAGES, robotPose } from '@/lib/robotPoses'
 import { confirmAction } from '../ConfirmDialog'
 
 export default function AgentConsole() {
   const { lang } = useLang()
   const computer = useStore((s) => s.computer)
+  const computerLoaded = useStore((s) => s.computerLoaded)
   const running = useStore((s) => s.running)
   const settings = useStore((s) => s.settings)
   const computerControl = useStore((s) => s.computerControl)
@@ -40,6 +42,11 @@ export default function AgentConsole() {
 
   const nx = Math.max(0.03, Math.min(0.97, cursor.nx || 0.5))
   const ny = Math.max(0.05, Math.min(0.95, cursor.ny || 0.5))
+  const livePose = robotPose({
+    status: computer.status,
+    actionKind: computer.lastAction?.kind,
+    actionPose: computer.lastAction?.pose
+  })
 
   const handleStop = async () => {
     if (!isActive) return
@@ -69,7 +76,7 @@ export default function AgentConsole() {
         <header className="geo-card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
             <span className="ai-ring grid size-9 shrink-0 place-items-center rounded-xl bg-surface" style={{ color: 'var(--ai-c1)' }} aria-hidden="true">
-              <Bot size={17} />
+              <img className="console-robot" src={ROBOT_POSE_IMAGES[livePose]} alt="" draggable={false} />
             </span>
             <div className="min-w-0">
               <strong className="t-sm font-bold text-ink">{lang === 'ar' ? 'إيجنت الكمبيوتر' : 'Computer agent'}</strong>
@@ -77,7 +84,7 @@ export default function AgentConsole() {
                 <span className="mono text-mute">{modelId}</span>
                 <span>·</span>
                 <span className="mono" style={{ color: 'var(--ai-c1)' }}>
-                  {computer.logicalWidth}×{computer.logicalHeight}
+                  {computerLoaded ? `${computer.logicalWidth}×${computer.logicalHeight}` : '—'}
                 </span>
                 {computer.activeWindowTitle && (
                   <>
@@ -151,13 +158,20 @@ export default function AgentConsole() {
 
                 <circle cx={nx * 320} cy={ny * 180} r="18" fill="url(#ntCursorGlow)" />
                 <circle cx={nx * 320} cy={ny * 180} r="6.5" fill="none" stroke="var(--ai-c1)" strokeWidth="1.3" />
-                <circle cx={nx * 320} cy={ny * 180} r="2.2" fill="var(--color-coral)" />
               </svg>
+
+              <img
+                className="radar-robot"
+                src={ROBOT_POSE_IMAGES[livePose]}
+                alt=""
+                draggable={false}
+                style={{ left: `${nx * 100}%`, top: `${ny * 100}%` }}
+              />
 
               <div className="pointer-events-none absolute inset-x-2 bottom-1.5 flex items-center justify-between text-[9px] text-mute mono">
                 <span>UIA + PIXEL</span>
                 <span>
-                  {computer.screenWidth}×{computer.screenHeight}
+                  {computerLoaded ? `${computer.screenWidth}×${computer.screenHeight}` : '—'}
                 </span>
               </div>
             </div>

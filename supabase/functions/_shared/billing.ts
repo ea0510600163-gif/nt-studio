@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.90.0'
-import { env, json } from './util.ts'
+import { env, json, supabaseKeys } from './util.ts'
 
 const ID = /^[A-Za-z0-9_=-]{1,128}$/
 const TICKET = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
@@ -39,7 +39,10 @@ export type Subscriber = {
 }
 
 export function adminClient() {
-  return createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), {
+  const url = env('SUPABASE_URL')
+  const { secret } = supabaseKeys()
+  if (!url || !secret) throw new Error('supabase_service_key_not_configured')
+  return createClient(url, secret, {
     auth: { persistSession: false, autoRefreshToken: false }
   })
 }
@@ -49,7 +52,10 @@ export type BillingAdmin = ReturnType<typeof adminClient>
 export async function verifiedUser(req: Request) {
   const token = req.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1]
   if (!token) return null
-  const auth = createClient(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'), {
+  const url = env('SUPABASE_URL')
+  const { publishable } = supabaseKeys()
+  if (!url || !publishable) throw new Error('supabase_publishable_key_not_configured')
+  const auth = createClient(url, publishable, {
     auth: { persistSession: false, autoRefreshToken: false }
   }).auth
   const { data, error } = await auth.getUser(token)

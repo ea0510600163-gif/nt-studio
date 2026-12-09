@@ -7,6 +7,10 @@ export const registerSecret = (s: string) => { if (s && s.length > 8) secrets.ad
 export function redact(text: string): string {
   let out = text
   for (const secret of secrets) out = out.split(secret).join('[redacted]')
+  out = out.replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+  out = out.replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|authorization|ticket)\s*[:=]\s*)("[^"]*"|\S+)/gi, '$1[redacted]')
+  out = out.replace(/\bsk-[A-Za-z0-9_-]{8,}/g, '[redacted]')
+  out = out.replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/g, '[redacted]')
   return out
 }
 

@@ -54,9 +54,6 @@ public class NtDesktopWin32 {
     public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 
     [DllImport("user32.dll")]
-    public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
-
-    [DllImport("user32.dll")]
     public static extern bool IsWindowVisible(IntPtr hWnd);
 
     [DllImport("user32.dll")]
@@ -195,7 +192,7 @@ public class NtDesktopWin32 {
         return false;
     }
 
-    public static void SmoothMove(int targetX, int targetY, int durationMs) {
+    public static void SmoothMove(int targetX, int targetY, int durationMs, bool straight = false) {
         POINT start;
         if (!GetCursorPos(out start)) { SettleAt(targetX, targetY); return; }
         double dx = targetX - start.X;
@@ -207,7 +204,7 @@ public class NtDesktopWin32 {
 
         double nx = -dy / dist;
         double ny = dx / dist;
-        double bend = Math.Min(28.0, dist * 0.045) * (rng.Next(0, 2) == 0 ? 1 : -1) * (0.5 + rng.NextDouble() * 0.5);
+        double bend = straight ? 0 : Math.Min(28.0, dist * 0.045) * (rng.Next(0, 2) == 0 ? 1 : -1) * (0.5 + rng.NextDouble() * 0.5);
         double c1x = start.X + dx * 0.30 + nx * bend, c1y = start.Y + dy * 0.30 + ny * bend;
         double c2x = start.X + dx * 0.72 + nx * bend * 0.5, c2y = start.Y + dy * 0.72 + ny * bend * 0.5;
 
@@ -270,7 +267,7 @@ public class NtDesktopWin32 {
             double ddy = endY - cur.Y;
             dist = Math.Sqrt(ddx * ddx + ddy * ddy);
         }
-        SmoothMove(endX, endY, Math.Max(160, AutoDuration(dist) + 45));
+        SmoothMove(endX, endY, Math.Max(160, AutoDuration(dist) + 45), true);
         Thread.Sleep(rng.Next(35, 65));
         mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
     }
@@ -408,6 +405,7 @@ public class NtDesktopWin32 {
             string t = title.ToLowerInvariant();
             int score = 0;
             if (p == q) score = 100;
+            else if ((q == "mspaint" && p == "paint") || (q == "paint" && p == "mspaint")) score = 100;
             else if (p.Contains(q)) score = 80;
             else if (t.StartsWith(q)) score = 70;
             else if (t.Contains(q)) score = 60;
@@ -497,41 +495,6 @@ public class NtDesktopWin32 {
         string name = txt.ToString().Trim();
         if (name.Length > 240) name = name.Substring(0, 240);
         return "{\\\"role\\\":\\\"" + EscJson(cls.ToString()) + "\\\",\\\"name\\\":\\\"" + EscJson(name) + "\\\",\\\"cx\\\":" + x + ",\\\"cy\\\":" + y + ",\\\"x\\\":" + r.Left + ",\\\"y\\\":" + r.Top + ",\\\"width\\\":" + (r.Right-r.Left) + ",\\\"height\\\":" + (r.Bottom-r.Top) + "}";
-    }
-
-    public static string HitTestJson(int x, int y) {
-        try {
-            AutomationElement el = AutomationElement.FromPoint(new System.Windows.Point(x, y));
-            if (el == null) return "null";
-            string name = (el.Current.Name ?? "").Trim();
-            string role = CleanRole(el.Current.ControlType);
-            Rect r = el.Current.BoundingRectangle;
-            if (r.IsEmpty || double.IsInfinity(r.Left) || double.IsInfinity(r.Top) || r.Width <= 0 || r.Height <= 0) {
-                return "null";
-            }
-            int rx = (int)Math.Round(r.Left);
-            int ry = (int)Math.Round(r.Top);
-            int rw = (int)Math.Round(r.Width);
-            int rh = (int)Math.Round(r.Height);
-            int cx = rx + rw / 2;
-            int cy = ry + rh / 2;
-            return "{"
-                + "\\"role\\":\\"" + EscJson(role) + "\\","
-                + "\\"name\\":\\"" + EscJson(name) + "\\","
-                + "\\"cx\\":" + cx + ","
-                + "\\"cy\\":" + cy + ","
-                + "\\"x\\":" + rx + ","
-                + "\\"y\\":" + ry + ","
-                + "\\"width\\":" + rw + ","
-                + "\\"height\\":" + rh
-                + "}";
-        } catch {
-            return "null";
-        }
-    }
-
-    public static string HitTestBounded(int x, int y, int timeoutMs) {
-        return Bounded(() => HitTestJson(x, y), timeoutMs) ?? "null";
     }
 
     public static string InspectUiJson(int maxItems) {
@@ -913,7 +876,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
             }
             "move" {
                 $dur = if ($null -ne $req.durationMs) { [int]$req.durationMs } else { -1 }
-                [NtDesktopWin32]::SmoothMove([int]$req.x, [int]$req.y, $dur)
+                [NtDesktopWin32]::SmoothMove([int]$req.x, [int]$req.y, $dur, [bool]$req.straight)
                 $pt = New-Object NtDesktopWin32+POINT
                 [void][NtDesktopWin32]::GetCursorPos([ref]$pt)
                 $hit = [NtDesktopWin32]::FastHitTestJson($pt.X, $pt.Y)
@@ -1007,11 +970,11 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 Write-Output ("{""id"":$id,""ok"":true,""activeTitle"":""$at"",""activeProc"":""$ap"",""elements"":$arr}")
             }
             "findTarget" {
-                $found = [NtDesktopWin32]::FindTargetBounded([string]$req.query, 6000)
+                $found = [NtDesktopWin32]::FindTargetBounded([string]$req.query, 3000)
                 Write-Output ("{""id"":$id,""ok"":true,""element"":$found}")
             }
             "focusTarget" {
-                $found = [NtDesktopWin32]::FocusTargetBounded([string]$req.query, 6000)
+                $found = [NtDesktopWin32]::FocusTargetBounded([string]$req.query, 3000)
                 Write-Output ("{""id"":$id,""ok"":true,""element"":$found}")
             }
             "ensureNoDialog" {

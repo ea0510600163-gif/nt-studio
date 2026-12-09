@@ -1,0 +1,142 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { registerHooks } from 'node:module'
+
+const store = new Map()
+const events = []
+const walletEvents = []
+let opened
+let exchangeCount = 0
+let finishLogout
+const logoutPending = new Promise((resolve) => { finishLogout = resolve })
+globalThis.__accountTest = {
+  readSecret: (key) => store.get(key) ?? null,
+  saveSecret: (key, value) => store.set(key, value),
+  deleteSecret: (key) => store.delete(key),
+  send: (channel, value) => { events.push(value); if (channel === 'account:wallet-changed') walletEvents.push(value) },
+  openExternalUrl: async (url) => { opened = url; return null }
+}
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (context.parentURL?.endsWith('/src/main/account.ts')) {
+      const exports = specifier === './bus' ? ['send'] : specifier === './store/secrets' ? ['readSecret', 'saveSecret', 'deleteSecret'] : specifier === './util/openExternal' ? ['openExternalUrl'] : []
+      if (exports.length || specifier === './logger') return { url: 'data:text/javascript,' + encodeURIComponent(specifier === './logger' ? 'export const log={warn(){}};' : exports.map((name) => `export const ${name}=globalThis.__accountTest.${name};`).join('\n')), shortCircuit: true }
+    }
+    return nextResolve(specifier, context)
+  }
+})
+
+const account = await import('../src/main/account.ts')
+const originalFetch = globalThis.fetch
+
+test('desktop PKCE verifies state and retains the new account during an earlier logout', async () => {
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes('/logout')) { await logoutPending; return new Response(null, { status: 204 }) }
+    assert.match(String(url), /grant_type=pkce/)
+    const request = JSON.parse(options.body)
+    const challenge = new URLSearchParams(new URL(opened).hash.slice(1)).get('challenge')
+    assert.equal(createHash('sha256').update(request.code_verifier).digest('base64url'), challenge)
+    exchangeCount++
+    return Response.json({ access_token: `access-${exchangeCount}`, refresh_token: `refresh-${exchangeCount}`, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { email: 'user@example.test', email_confirmed_at: '2026-01-01' } })
+  }
+  try {
+    await account.startAccountSignIn()
+    const state = new URLSearchParams(new URL(opened).hash.slice(1)).get('state')
+    const code = 'a'.repeat(32)
+    await account.handleAccountLink(`nt-studio://account/sign-in?code=${code}&state=${'x'.repeat(43)}`)
+    assert.equal(exchangeCount, 0)
+    assert.equal((await account.accountState()).authenticated, false)
+    await account.handleAccountLink(`nt-studio://account/sign-in?code=${code}&state=${state}`)
+    assert.equal((await account.accountState()).email, 'user@example.test')
+    assert.equal(await account.accountAccessToken(), 'access-1')
+    const oldLogout = account.signOutAccount()
+    await new Promise((resolve) => setImmediate(resolve))
+    await account.startAccountSignIn()
+    const nextState = new URLSearchParams(new URL(opened).hash.slice(1)).get('state')
+    await account.handleAccountLink(`nt-studio://account/sign-in?code=${code}&state=${nextState}`)
+    finishLogout()
+    await oldLogout
+    assert.equal(await account.accountAccessToken(), 'access-2')
+    assert.ok(events.some((event) => event.authenticated))
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('wallet refresh emits a current balance and reports unavailable responses', async () => {
+  let deviceKey
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes('/rpc/claim_welcome_credits')) {
+      deviceKey = JSON.parse(options.body).p_device_key
+      assert.match(deviceKey, /^[a-f0-9]{64}$/)
+      return Response.json({ status: 'granted', credits: 1000 })
+    }
+    assert.match(String(url), /functions\/v1\/billing-wallet/)
+    return Response.json({ plan_id: 'free', subscription_status: 'active', credits: 1000, reserved: 100, available: 900, current_period_end: null, lifetime_access: true })
+  }
+  try {
+    const wallet = await account.accountWallet()
+    assert.equal(wallet.available, 900)
+    assert.deepEqual(walletEvents.at(-1), { wallet, error: null })
+    globalThis.fetch = async (url) => String(url).includes('/rpc/claim_welcome_credits')
+      ? Response.json({ status: 'already_claimed' })
+      : new Response('unavailable', { status: 503 })
+    await assert.rejects(account.accountWallet(), /account_wallet_unavailable/)
+    assert.deepEqual(walletEvents.at(-1), { wallet: null, error: 'account_wallet_unavailable' })
+    assert.match(deviceKey ?? '', /^[a-f0-9]{64}$/)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('Madar headers use the verified account token and license activation is validated', async () => {
+  const headers = await account.accountMadarHeaders()
+  assert.equal(headers.authorization, 'Bearer access-2')
+  assert.match(headers.apikey, /^sb_publishable_/)
+  globalThis.fetch = async (url, options) => {
+    assert.match(String(url), /functions\/v1\/license-activate/)
+    assert.equal(options.headers.authorization, 'Bearer access-2')
+    assert.equal(JSON.parse(options.body).license_key, 'ABCD-1234')
+    return Response.json({ status: 'applied', delta: 1000 })
+  }
+  try {
+    assert.deepEqual(await account.activateAccountLicense('ABCD-1234'), { status: 'applied', delta: 1000 })
+    await assert.rejects(account.activateAccountLicense('bad'), /invalid_license/)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('loopback redirect completes sign-in without the custom scheme', async () => {
+  globalThis.fetch = async (url) => {
+    assert.match(String(url), /grant_type=pkce/)
+    return Response.json({ access_token: 'access-loop', refresh_token: 'refresh-loop', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { email: 'loop@example.test', email_confirmed_at: '2026-01-01' } })
+  }
+  try {
+    await account.startAccountSignIn()
+    const fragment = new URLSearchParams(new URL(opened).hash.slice(1))
+    const port = fragment.get('port')
+    assert.match(port ?? '', /^\d{2,5}$/)
+    const code = 'b'.repeat(32)
+    const response = await originalFetch(`http://127.0.0.1:${port}/?code=${code}&state=${fragment.get('state')}`)
+    assert.equal(response.status, 200)
+    assert.match(await response.text(), /تم تسجيل الدخول/)
+    assert.equal((await account.accountState()).email, 'loop@example.test')
+    assert.equal(await account.accountAccessToken(), 'access-loop')
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('openAccountCheckout يصدر تذكرة جسر ويفتح الباقات بها دون خطة غير معروفة', async () => {
+  const ticket = 'a'.repeat(64)
+  globalThis.fetch = async (url, options) => {
+    assert.match(String(url), /rpc\/create_account_bridge_ticket/)
+    assert.equal(options.headers.authorization, 'Bearer access-loop')
+    return Response.json(ticket)
+  }
+  try {
+    await account.openAccountCheckout('starter')
+    const first = new URL(opened)
+    assert.equal(first.origin + first.pathname, 'https://ea0510600163-gif.github.io/nt-studio-billing/plans.html')
+    assert.equal(new URLSearchParams(first.hash.slice(1)).get('bridge'), ticket)
+    assert.equal(new URLSearchParams(first.hash.slice(1)).get('plan'), 'starter')
+    await account.openAccountCheckout('evil-plan')
+    const second = new URL(opened)
+    assert.equal(new URLSearchParams(second.hash.slice(1)).get('bridge'), ticket)
+    assert.equal(new URLSearchParams(second.hash.slice(1)).get('plan'), null)
+  } finally { globalThis.fetch = originalFetch }
+})

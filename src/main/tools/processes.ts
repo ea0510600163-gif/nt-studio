@@ -36,8 +36,10 @@ class ProcessManager {
   private procs = new Map<string, Proc>()
   private counter = 0
 
-  list(): ProcInfo[] {
-    return [...this.procs.values()].map((p) => ({ id: p.id, name: p.name, command: p.command, running: p.running, exitCode: p.exitCode }))
+  list(owner?: string): ProcInfo[] {
+    return [...this.procs.values()]
+      .filter((p) => owner === undefined || p.owner === owner)
+      .map((p) => ({ id: p.id, name: p.name, command: p.command, running: p.running, exitCode: p.exitCode }))
   }
   get(id: string) {
     return this.procs.get(id)

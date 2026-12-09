@@ -164,10 +164,11 @@ class JsonDb implements Db {
     this.write()
   }
   get<T>(c: string, id: string) {
-    return this.data.docs[c]?.[id] as T | undefined
+    const v = this.data.docs[c]?.[id]
+    return v === undefined ? undefined : (structuredClone(v) as T)
   }
   put(c: string, id: string, v: unknown) {
-    ;(this.data.docs[c] ??= {})[id] = v
+    ;(this.data.docs[c] ??= {})[id] = structuredClone(v)
     this.flush()
   }
   del(c: string, id: string) {
@@ -175,17 +176,17 @@ class JsonDb implements Db {
     this.flush()
   }
   all<T>(c: string) {
-    return Object.values(this.data.docs[c] ?? {}) as T[]
+    return structuredClone(Object.values(this.data.docs[c] ?? {})) as T[]
   }
   msgs<T>(sid: string) {
-    return (this.data.msgs[sid] ?? []) as T[]
+    return structuredClone(this.data.msgs[sid] ?? []) as T[]
   }
   msgAppend(sid: string, items: unknown[]) {
-    ;(this.data.msgs[sid] ??= []).push(...items)
+    ;(this.data.msgs[sid] ??= []).push(...structuredClone(items))
     this.flush()
   }
   msgReplace(sid: string, items: unknown[]) {
-    this.data.msgs[sid] = [...items]
+    this.data.msgs[sid] = structuredClone(items)
     this.flush()
   }
   msgDelete(sid: string) {
@@ -221,7 +222,10 @@ function openSqlite(file: string): SqliteDb | null {
   try {
     Database = require('better-sqlite3')
   } catch (e) {
-    if (existsSync(file)) log.error('ملف قاعدة البيانات موجود لكن المحرك غير متاح — سيُفتح ملف JSON فارغ بدلاً منه', file)
+    if (existsSync(file)) {
+      log.error('ملف قاعدة البيانات موجود لكن محرك SQLite غير متاح — إيقاف صريح بدل فتح مخزن JSON منفصل يفقد البيانات عند عودة المحرك', file)
+      throw new Error('قاعدة بيانات موجودة على هذا الجهاز لكن محركها (better-sqlite3) غير متاح. أعد تثبيت التطبيق أو شغّل npm rebuild better-sqlite3 — لم تُفتح قاعدة بديلة حتى لا تضيع بياناتك.')
+    }
     return sqliteUnavailable(e)
   }
   for (let attempt = 1; ; attempt++) {
@@ -237,7 +241,12 @@ function openSqlite(file: string): SqliteDb | null {
       if (attempt >= 4) throw e
       log.error('ملف قاعدة البيانات تالف أو غير قابل للفتح، سيُنقل إلى نسخة احتياطية', String(e))
       for (const path of [file, `${file}-wal`, `${file}-shm`]) {
-        if (existsSync(path)) renameSync(path, backupPath(path))
+        if (!existsSync(path)) continue
+        try {
+          renameSync(path, backupPath(path))
+        } catch (renameErr) {
+          log.error(`تعذّر نقل ملف قاعدة البيانات التالف ${path} إلى نسخة احتياطية`, String(renameErr))
+        }
       }
     }
   }

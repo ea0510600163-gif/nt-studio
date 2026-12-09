@@ -62,6 +62,8 @@ async function hardenOne(ses: Electron.Session, cookie: Electron.Cookie, removed
     }
     if (!shouldHardenCookie(c, false)) return
     const d = hardenedCookieDetails(c)
+    const current = await ses.cookies.get({ url: d.url, name: d.name })
+    if (!current.some((x) => x.value === d.value)) return
     await ses.cookies.set({
       url: d.url,
       name: d.name,

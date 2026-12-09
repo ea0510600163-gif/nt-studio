@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { unlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import { log } from '../logger'
 
 export interface Win32WindowInfo {
   hwnd: number
@@ -51,6 +52,7 @@ export function windowMatchesQuery(title: string, proc: string, query: string): 
   let q = String(query ?? '').trim().toLowerCase()
   if (!q) return false
   if (q.endsWith('.exe')) q = q.slice(0, -4)
+  if (q === 'mspaint') q = 'paint'
   const t = String(title ?? '').toLowerCase()
   const p = String(proc ?? '').toLowerCase()
   return (p.length > 0 && p.includes(q)) || t.includes(q)
@@ -64,7 +66,7 @@ interface PendingReq {
   timer: ReturnType<typeof setTimeout>
 }
 
-class Win32Worker {
+export class Win32Worker {
   private proc: ChildProcessWithoutNullStreams | null = null
   private readyPromise: Promise<void> | null = null
   private seq = 0
@@ -95,6 +97,8 @@ class Win32Worker {
         const bootTimer = setTimeout(() => {
           if (!settled) {
             settled = true
+            if (this.proc === child) this.proc = null
+            this.readyPromise = null
             reject(new Error('انتهت مهلة تشغيل محرك سطح المكتب Win32' + (this.bootErr ? `: ${this.bootErr.slice(-300)}` : '')))
             try { child.kill() } catch {}
           }
@@ -126,7 +130,9 @@ class Win32Worker {
                   else p.resolve(msg)
                 }
               }
-            } catch {}
+            } catch (e) {
+              log.warn('رد غير صالح من محرك Win32', String(e))
+            }
           }
         })
 
@@ -164,6 +170,13 @@ class Win32Worker {
           }
         })
       } catch (e) {
+        if (this.scriptPath) {
+          try { unlinkSync(this.scriptPath) } catch {}
+          this.scriptPath = null
+        }
+        this.proc = null
+        this.readyPromise = null
+        this.rejectPending('تعذّر تشغيل محرك Win32')
         reject(e instanceof Error ? e : new Error(String(e)))
       }
     })
@@ -184,7 +197,7 @@ class Win32Worker {
         reject(new Error(`انتهت مهلة أمر سطح المكتب (${cmd})`))
       }, timeoutMs)
       this.pending.set(id, { resolve, reject, timer })
-      const line = JSON.stringify({ id, cmd, ...payload }) + '\n'
+      const line = JSON.stringify({ ...payload, id, cmd }) + '\n'
       const failWrite = (e: Error) => {
         const pending = this.pending.get(id)
         if (!pending) return
@@ -232,3 +245,4 @@ class Win32Worker {
 }
 
 export const win32Worker = new Win32Worker()
+export const uiWorker = new Win32Worker()

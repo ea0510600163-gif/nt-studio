@@ -134,7 +134,13 @@ const META: Record<string, Meta> = {
           cursor_position: 'Read cursor position',
           clipboard_read: 'Read clipboard',
           clipboard_write: `Copy to clipboard: "${short(s(i.text), 30)}"`,
-          batch: `Command chain (${Array.isArray(i.steps) ? i.steps.length : 0} steps)`
+          batch: `Command chain (${Array.isArray(i.steps) ? i.steps.length : 0} steps)`,
+          open_app: `Open app: ${s(i.app)}`,
+          open_url: `Open URL: ${short(s(i.url), 40)}`,
+          focus_window: `Focus: ${s(i.window_title || i.app)}`,
+          list_windows: 'Open windows list',
+          minimize_studio: 'Minimize studio for direct work',
+          restore_studio: 'Show studio window'
         }
         return map[act] ?? `${act} ${tgt}${pos}`.trim()
       }
@@ -156,33 +162,15 @@ const META: Record<string, Meta> = {
         cursor_position: 'قراءة موقع المؤشر',
         clipboard_read: 'قراءة الحافظة',
         clipboard_write: `نسخ للحافظة: «${short(s(i.text), 30)}»`,
-        batch: `سلسلة أوامر (${Array.isArray(i.steps) ? i.steps.length : 0} خطوات)`
+        batch: `سلسلة أوامر (${Array.isArray(i.steps) ? i.steps.length : 0} خطوات)`,
+        open_app: `فتح تطبيق: ${s(i.app)}`,
+        open_url: `فتح رابط: ${short(s(i.url), 40)}`,
+        focus_window: `التركيز على: ${s(i.window_title || i.app)}`,
+        list_windows: 'قائمة النوافذ المفتوحة',
+        minimize_studio: 'تصغير البرنامج للعمل المباشر',
+        restore_studio: 'إظهار نافذة البرنامج'
       }
       return map[act] ?? `${act} ${tgt}${pos}`.trim()
-    }
-  },
-  desktop_app: {
-    label: 'تطبيقات سطح المكتب',
-    en: 'Desktop apps',
-    icon: Cpu,
-    arg: (i, lang) => {
-      const act = s(i.action)
-      if (lang === 'en') {
-        if (act === 'open_app') return `Open app: ${s(i.app)}`
-        if (act === 'open_url') return `Open URL: ${short(s(i.url), 40)}`
-        if (act === 'focus_window') return `Focus: ${s(i.window_title || i.app)}`
-        if (act === 'list_windows') return 'Open windows list'
-        if (act === 'minimize_studio') return 'Minimize studio for direct work'
-        if (act === 'restore_studio') return 'Show studio window'
-        return act
-      }
-      if (act === 'open_app') return `فتح تطبيق: ${s(i.app)}`
-      if (act === 'open_url') return `فتح رابط: ${short(s(i.url), 40)}`
-      if (act === 'focus_window') return `التركيز على: ${s(i.window_title || i.app)}`
-      if (act === 'list_windows') return 'قائمة النوافذ المفتوحة'
-      if (act === 'minimize_studio') return 'تصغير البرنامج للعمل المباشر'
-      if (act === 'restore_studio') return 'إظهار نافذة البرنامج'
-      return act
     }
   },
   progress: {
@@ -202,7 +190,6 @@ const CAT: Record<string, ToolCat> = {
   todo_write: 'plan',
   progress: 'plan',
   computer: 'agent',
-  desktop_app: 'system',
   create_project: 'project', open_project: 'project', checkpoint: 'project', worktree_create: 'project', worktree_list: 'project', worktree_remove: 'project',
   memory_read: 'memory', memory_write: 'memory', memory: 'memory',
   system_info: 'system', free_port: 'system',

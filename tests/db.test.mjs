@@ -58,6 +58,17 @@ test('قاعدة البيانات: عزل جلسات الرسائل عن بعض�
   store.msgDelete('y')
 })
 
+test('عزل نسخ القراءة: تعديل المرجع لا يغيّر المخزن (منع مضاعفة رسائل JSON)', () => {
+  const arr = store.msgs('iso2')
+  arr.push({ n: 'injected' })
+  assert.deepEqual(store.msgs('iso2'), [])
+  store.put('kv', 'iso', { a: [1] })
+  const rec = store.get('kv', 'iso')
+  rec.a.push(2)
+  assert.deepEqual(store.get('kv', 'iso'), { a: [1] })
+  store.del('kv', 'iso')
+})
+
 test.after(() => {
   flushOnQuit()
   rmSync(dir, { recursive: true, force: true })

@@ -10,7 +10,7 @@ test('AGENT_CORE: دليل تعريفي لتحكم الكمبيوتر', () => {
   assert.match(AGENT_CORE, /crosshair/)
   assert.match(AGENT_CORE, /inspect_ui/)
   assert.match(AGENT_CORE, /verify_file/)
-  assert.match(AGENT_CORE, /desktop_app/)
+  assert.match(AGENT_CORE, /open_app/)
   assert.match(AGENT_CORE, /progress/)
   assert.match(AGENT_CORE, /ask_user/)
   assert.match(AGENT_CORE, /ENVIRONMENT/)

@@ -1,7 +1,8 @@
-import { AlertTriangle, X } from 'lucide-react'
-import { useEffect, useId, useRef, useSyncExternalStore } from 'react'
+import { AlertTriangle, ChevronDown, X } from 'lucide-react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { useLang } from '@/lib/i18n'
 import { useOverlayHold } from '@/lib/overlay'
+import { maskSecrets } from '@/lib/redact'
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -32,6 +33,8 @@ export interface ConfirmRequest {
   message: string
   confirmLabel: string
   tone?: ConfirmTone
+  code?: string
+  codeLabel?: string
 }
 
 interface ConfirmEntry extends ConfirmRequest {
@@ -77,6 +80,7 @@ function ConfirmPanel({ entry }: { entry: ConfirmEntry }) {
   const descId = useId()
   const panel = useRef<HTMLDivElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
+  const [expanded, setExpanded] = useState(false)
   const danger = entry.tone !== 'brass'
   useOverlayHold()
 
@@ -96,6 +100,11 @@ function ConfirmPanel({ entry }: { entry: ConfirmEntry }) {
     }
   }, [entry])
 
+  const masked = entry.code ? maskSecrets(entry.code) : ''
+  const hidden = masked !== entry.code
+  const long = masked.length > 320 || masked.split('\n').length > 6
+  const t = (ar: string, en: string) => (lang === 'ar' ? ar : en)
+
   return (
     <div className="fixed inset-0 z-[60] grid place-items-center bg-black/50 p-6 backdrop-blur-md" onMouseDown={(e) => e.target === e.currentTarget && answer(false)}>
       <div
@@ -105,7 +114,7 @@ function ConfirmPanel({ entry }: { entry: ConfirmEntry }) {
         aria-labelledby={titleId}
         aria-describedby={descId}
         tabIndex={-1}
-        className="pop rise r-5 w-full max-w-[420px] p-5"
+        className="pop rise r-5 w-full max-w-[440px] p-5"
       >
         <div className="flex items-start gap-3">
           <span className={`mt-0.5 grid size-9 shrink-0 place-items-center r-3 border ${danger ? 'border-coral/40 bg-coral/10 text-coral' : 'border-brass/40 bg-brass/10 text-brass-hi'}`}>
@@ -117,6 +126,23 @@ function ConfirmPanel({ entry }: { entry: ConfirmEntry }) {
           </div>
           <button className="icon-btn -me-1 -mt-1 shrink-0" onClick={() => answer(false)} aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}><X size={16} /></button>
         </div>
+
+        {entry.code && (
+          <div className="confirm-code">
+            <div className="confirm-code-head">
+              <span>{entry.codeLabel ?? t('الأمر', 'Command')}</span>
+              {hidden && <span className="confirm-code-flag">{t('أسرار محجوبة', 'Secrets hidden')}</span>}
+              {long && (
+                <button type="button" className="confirm-code-more" onClick={() => setExpanded((v) => !v)} aria-expanded={expanded}>
+                  {expanded ? t('تقليص', 'Collapse') : t('عرض الكل', 'Show all')}
+                  <ChevronDown size={11} className={expanded ? 'rotate-180' : ''} />
+                </button>
+              )}
+            </div>
+            <pre className="confirm-code-body" data-expanded={expanded} dir="ltr">{masked}</pre>
+          </div>
+        )}
+
         <div className="mt-4 flex justify-end gap-2">
           <button ref={cancel} className="btn btn-ghost" onClick={() => answer(false)}>{lang === 'ar' ? 'إلغاء' : 'Cancel'}</button>
           <button className={`btn ${danger ? 'btn-danger' : 'btn-brass'}`} onClick={() => answer(true)}>{entry.confirmLabel}</button>

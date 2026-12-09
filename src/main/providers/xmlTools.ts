@@ -31,7 +31,8 @@ export function encodeMessagesXml(msgs: Msg[]): Msg[] {
         names.set(b.id, b.name)
         parts.push(`<tool_call>${JSON.stringify({ name: b.name, arguments: b.input })}</tool_call>`)
       } else if (b.type === 'tool_result') {
-        parts.push(`<tool_result name="${names.get(b.tool_use_id) ?? 'tool'}" id="${b.tool_use_id}"${b.is_error ? ' error="true"' : ''}>\n${b.content}\n</tool_result>`)
+        const safeContent = b.content.replace(/<\s*(\/?)\s*(tool_result|tool_call)\b/gi, '&lt;$1$2')
+        parts.push(`<tool_result name="${names.get(b.tool_use_id) ?? 'tool'}" id="${b.tool_use_id}"${b.is_error ? ' error="true"' : ''}>\n${safeContent}\n</tool_result>`)
         for (const im of b.images ?? []) images.push({ type: 'image', mediaType: im.mediaType, data: im.data })
       } else images.push(b)
     }
@@ -48,7 +49,10 @@ interface ParsedXml {
 export function parseXmlCalls(raw: string): ParsedXml {
   const calls: ParsedXml['calls'] = []
   const errors: string[] = []
-  const re = /<tool_call>\s*([\s\S]*?)\s*(?:<\/tool_call>|$)/g
+  const opens = (raw.match(/<tool_call>/g) ?? []).length
+  const closes = (raw.match(/<\/tool_call>/g) ?? []).length
+  if (opens > closes) errors.push(`tool_call غير مغلق (${opens - closes})`)
+  const re = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g
   let m: RegExpExecArray | null
   while ((m = re.exec(raw))) {
     const body = m[1].replace(/^```(?:json)?\s*|\s*```$/g, '').trim()
@@ -62,6 +66,6 @@ export function parseXmlCalls(raw: string): ParsedXml {
     }
     if (m[0] === '' || re.lastIndex >= raw.length) break
   }
-  const text = raw.replace(/<tool_call>[\s\S]*?(?:<\/tool_call>|$)/g, '').trim()
+  const text = raw.replace(/<tool_call>[\s\S]*?<\/tool_call>/g, '').trim()
   return { text, calls, errors }
 }

@@ -3,6 +3,7 @@ import { dirname, extname, join, relative } from 'path'
 import { send } from '../bus'
 import { SKIP_DIRS, invalidateRepoMap, walkAsync } from '../workspace/projects'
 import { clip, resolvePath } from '../util/index'
+import { isSensitivePath } from '../util/sensitive'
 import { makeDiff } from '@shared/diff'
 import { IMAGE_EXT, imageDimensions } from './imageMeta'
 import { log } from '../logger'
@@ -453,9 +454,14 @@ export const fileTools: Tool[] = [
       const ctxLines = Math.min(Math.max(Number(i.context) || 0, 0), 5)
       const hits: string[] = []
       const isSingleFile = statSync(base).isFile()
+      let skippedSensitive = 0
       const iter = isSingleFile ? (async function* () { yield base })() : walkAsync(base, 20000, ctx.signal)
       for await (const f of iter) {
         if (ctx.signal.aborted) break
+        if (!isSingleFile && isSensitivePath(f)) {
+          skippedSensitive++
+          continue
+        }
         if (inc) {
           const r = rel(base, f) || f.replace(/\\/g, '/').split('/').pop()!
           if (!inc.test(r) && !(!include.includes('/') && inc.test(r.split('/').pop()!))) continue
@@ -482,7 +488,8 @@ export const fileTools: Tool[] = [
           }
         }
       }
-      return ok(hits.length ? hits.join('\n') : 'لا نتائج.')
+      const note = skippedSensitive ? `\n[تُخطّي ${skippedSensitive} ملفاً حساساً (أسرار/مفاتيح) أثناء البحث — مرّر مساره مباشرة إن احتجت قراءته بموافقتك.]` : ''
+      return ok((hits.length ? hits.join('\n') : 'لا نتائج.') + note)
     }
   }
 ]

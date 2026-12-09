@@ -1,3 +1,4 @@
+import AccountGate from './components/AccountGate'
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { RotateCcw, TriangleAlert } from 'lucide-react'
 import type { ApprovalRequest } from '@shared/types'
@@ -102,11 +103,14 @@ function AppContent() {
       window.nt.on<ApprovalRequest>('permission:request', (req) => {
         void (async () => {
           const freshEn = isEnglish()
+          const command = req.tool === 'run_command' ? req.target : ''
           const ok = req.integration
             ? await requestIntegrationApproval(req)
             : await confirmAction({
                 title: `${freshEn ? 'Approval required' : 'موافقة مطلوبة'}: ${toolMeta(req.tool, {}, freshEn ? 'en' : 'ar').label}`,
-                message: `${req.reason}${req.target ? `\n${freshEn ? 'Target' : 'الهدف'}: ${req.target}` : ''}`,
+                message: `${req.reason}${!command && req.target ? `\n${freshEn ? 'Target' : 'الهدف'}: ${req.target}` : ''}`,
+                code: command || undefined,
+                codeLabel: freshEn ? 'Command' : 'الأمر',
                 confirmLabel: freshEn ? 'Execute' : 'تنفيذ',
                 tone: req.danger ? 'coral' : 'brass'
               })
@@ -131,7 +135,11 @@ function AppContent() {
 
   const moveDrag = useCallback((clientX: number) => {
     if (!drag.current) return
-    const w = clampW((workspace.current?.getBoundingClientRect().right ?? window.innerWidth) - clientX)
+    const rect = workspace.current?.getBoundingClientRect()
+    const w =
+      document.documentElement.dir === 'ltr'
+        ? clampW(clientX - (rect?.left ?? 0))
+        : clampW((rect?.right ?? window.innerWidth) - clientX)
     wRef.current = w
     useStore.getState().setChatWidth(w)
   }, [])
@@ -218,8 +226,9 @@ function AppContent() {
               onPointerCancel={endDrag}
               onLostPointerCapture={endDrag}
               onKeyDown={(e) => {
-                if (e.key === 'ArrowLeft') { e.preventDefault(); setWidth(chatW + W_STEP) }
-                else if (e.key === 'ArrowRight') { e.preventDefault(); setWidth(chatW - W_STEP) }
+                const sign = document.documentElement.dir === 'ltr' ? -1 : 1
+                if (e.key === 'ArrowLeft') { e.preventDefault(); setWidth(chatW + sign * W_STEP) }
+                else if (e.key === 'ArrowRight') { e.preventDefault(); setWidth(chatW - sign * W_STEP) }
                 else if (e.key === 'Home') { e.preventDefault(); setWidth(W_MIN) }
                 else if (e.key === 'End') { e.preventDefault(); setWidth(W_MAX) }
               }}
@@ -250,7 +259,7 @@ export default function App() {
   return (
     <ThemeProvider>
       <LangProvider>
-        <AppContent />
+        <AccountGate><AppContent /></AccountGate>
       </LangProvider>
     </ThemeProvider>
   )

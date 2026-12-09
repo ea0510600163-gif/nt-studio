@@ -42,7 +42,7 @@ function httpError(res: Response, text: string): LlmError {
     if (typeof msg !== 'string') msg = JSON.stringify(msg)
   } catch {}
   const CTX_WORDS = /context|too long|too large|maximum.*(token|length)|exceed|window|السياق|上下文|トークン/i
-  const ctx = ([400, 413, 422, 429].includes(res.status)) && CTX_WORDS.test(msg)
+  const ctx = ([400, 413, 422].includes(res.status)) && CTX_WORDS.test(msg)
   const kind = res.status === 401 || res.status === 403 ? 'auth' : ctx ? 'context' : 'other'
   return new LlmError(`HTTP ${res.status}: ${msg}`, res.status, classifyStatus(res.status).retryable, parseRetryAfter(res.headers), kind)
 }
@@ -54,15 +54,19 @@ export async function postSse(
   signal: AbortSignal,
   onData: (data: string) => void,
   idleMs?: number,
-  connectMs?: number
+  connectMs?: number,
+  totalMs?: number
 ): Promise<void> {
   if (signal.aborted) throw abortError()
   const ctl = new AbortController()
   let phase: 'connect' | 'stream' = 'connect'
   let idleTimer: NodeJS.Timeout | undefined
   let connectTimer: NodeJS.Timeout | undefined
+  let totalTimer: NodeJS.Timeout | undefined
+  let deadlineHit = false
   const effIdleMs = idleMs ?? LIMITS.llmIdleMs
   const effConnectMs = connectMs ?? LIMITS.llmConnectMs
+  const effTotalMs = totalMs ?? LIMITS.llmTotalMs
   const armIdle = () => {
     clearTimeout(idleTimer)
     idleTimer = setTimeout(() => {
@@ -75,13 +79,19 @@ export async function postSse(
   const fail = (e: unknown): never => {
     if (signal.aborted) throw abortError()
     if (e instanceof LlmError) throw e
-    const why =
-      phase === 'connect'
+    const why = deadlineHit
+      ? `تجاوزت مهلة البث الإجمالية (${Math.round(effTotalMs / 1000)} ثانية) — أُجهض الاتصال`
+      : phase === 'connect'
         ? `لم تصل ترويسات الرد خلال ${effConnectMs / 1000} ثانية`
         : `انقطع البث: لا بيانات منذ ${effIdleMs / 1000} ثانية`
     throw new LlmError(`${why} (${(e as Error)?.message ?? e})`, undefined, true)
   }
   try {
+    totalTimer = setTimeout(() => {
+      deadlineHit = true
+      phase = 'stream'
+      ctl.abort()
+    }, effTotalMs)
     connectTimer = setTimeout(() => ctl.abort(), effConnectMs)
     const res = await fetch(url, {
       method: 'POST',
@@ -115,6 +125,7 @@ export async function postSse(
       if (chunk.done) break
       armIdle()
       buf += dec.decode(chunk.value, { stream: true })
+      if (buf.length > 8_000_000) throw new LlmError('تجاوزت استجابة المزود الحد الأقصى لحجم البث (8MB) — أُجهض الاتصال', undefined, false)
       let nl: number
       while ((nl = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, nl).replace(/\r$/, '')
@@ -130,6 +141,7 @@ export async function postSse(
   } finally {
     clearTimeout(idleTimer)
     clearTimeout(connectTimer)
+    clearTimeout(totalTimer)
     signal.removeEventListener('abort', onAbort)
   }
 }
@@ -144,7 +156,7 @@ export function parseArgs(raw: string): any {
     return { __parse_error: 'يجب أن تكون المعطيات كائن JSON' }
   } catch (e) {
     return {
-      __parse_error: `JSON غير صالح (${(e as Error).message}) بطول ${s.length} حرفاً. السبب المرجّح: الرد قُطع عند حد الإخراج قبل إغلاق الكائن. قسّم الملف على أجزاء (append=true) أو وزّعه على عدة ملفات.`,
+      __parse_error: `JSON غير صالح (${(e as Error).message}) بطول ${s.length} حرفاً. السبب المرجّح: قُطع الرد أو سقط حرف من المعطيات أثناء البث قبل إغلاق الكائن — أعد إرسال الاستدعاء كاملاً بصيغة JSON صحيحة.`,
       __raw_head: s.slice(0, 200)
     }
   }

@@ -1,5 +1,6 @@
 import { safeStorage } from 'electron'
 import { log, registerSecret } from '../logger'
+import { errMsg } from '../util/index'
 import { db } from './db'
 
 function available(): boolean {
@@ -23,8 +24,8 @@ export function readSecret(key: string): string | null {
     if (!value) return null
     registerSecret(value)
     return value
-  } catch {
-    try { db().del('secrets', key) } catch {}
+  } catch (e) {
+    log.error(`تعذّر فك تشفير السر (${key}) — أُبقي السجل كما هو تحسباً لخلل عابر`, errMsg(e))
     return null
   }
 }

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'fs'
 import { basename, join } from 'path'
 import type { SkillInfo } from '@shared/types'
 import { log } from '../logger'
@@ -7,6 +7,24 @@ import { errMsg } from '../util/index'
 export type Skill = SkillInfo
 
 const ID_RE = /^[a-z0-9][a-z0-9._-]*$/i
+const SKILL_READ_CAP = 512 * 1024
+
+function readSkillHead(file: string): string {
+  const fd = openSync(file, 'r')
+  try {
+    const buf = Buffer.alloc(SKILL_READ_CAP)
+    return buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString('utf8')
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function writeSkillAtomic(dir: string, id: string, content: string): void {
+  const target = join(dir, `${id}.md`)
+  const tmp = `${target}.tmp-${process.pid}`
+  writeFileSync(tmp, content, 'utf8')
+  renameSync(tmp, target)
+}
 
 function sanitizeSkillId(raw: string): string {
   const clean = String(raw ?? '')
@@ -108,7 +126,7 @@ export function listSkills(dir: string): Skill[] {
     const id = f.replace(/\.md$/i, '')
     if (!ID_RE.test(id)) continue
     try {
-      out.push(parseSkill(id, readFileSync(join(dir, f), 'utf8')))
+      out.push(parseSkill(id, readSkillHead(join(dir, f))))
     } catch (e) {
       log.warn(`تجاوز ملف مهارة تالف: ${f}`, errMsg(e))
     }
@@ -126,7 +144,7 @@ export function getSkill(dir: string, id: string): Skill | undefined {
   const file = join(dir, `${key}.md`)
   if (!existsSync(file)) return undefined
   try {
-    return parseSkill(key, readFileSync(file, 'utf8'))
+    return parseSkill(key, readSkillHead(file))
   } catch (e) {
     log.warn(`تعذّرت قراءة المهارة ${key}`, errMsg(e))
     return undefined
@@ -143,7 +161,7 @@ export function saveSkill(dir: string, input: { id: string; label?: string; labe
     descriptionAr: input.descriptionAr || '',
     content: input.content
   })
-  writeFileSync(join(dir, `${id}.md`), md, 'utf8')
+  writeSkillAtomic(dir, id, md)
   return parseSkill(id, md)
 }
 
@@ -153,7 +171,7 @@ export function importSkillFile(dir: string, file: string): Skill {
   const base = sanitizeSkillId(basename(file).replace(/\.(md|markdown|txt)$/i, ''))
   let id = base
   for (let n = 2; existsSync(join(dir, `${id}.md`)); n++) id = `${base.slice(0, 52)}-${n}`
-  writeFileSync(join(dir, `${id}.md`), raw.endsWith('\n') ? raw : raw + '\n', 'utf8')
+  writeSkillAtomic(dir, id, raw.endsWith('\n') ? raw : raw + '\n')
   return parseSkill(id, raw)
 }
 

@@ -67,8 +67,18 @@ export function normalizeTarget(input: unknown): string | null {
   const o = input as Record<string, unknown>
   const raw = o.path ?? o.from ?? o.to
   if (typeof raw === 'string') {
-    const t = raw.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/\/$/, '')
-    if (t) return t.toLowerCase()
+    const unified = raw.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/\/$/, '')
+    const leadingSlash = unified.startsWith('/')
+    const parts: string[] = []
+    for (const seg of unified.split('/')) {
+      if (!seg || seg === '.') continue
+      if (seg === '..') {
+        if (parts.length && parts[parts.length - 1] !== '..') parts.pop()
+        else if (!leadingSlash) parts.push(seg)
+      } else parts.push(seg)
+    }
+    const t = (leadingSlash ? '/' : '') + parts.join('/')
+    if (t && t !== '/') return t.toLowerCase()
   }
   if (o.ref != null && (typeof o.ref === 'number' || typeof o.ref === 'string')) {
     const r = String(o.ref).trim()

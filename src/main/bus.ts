@@ -2,6 +2,11 @@ import type { BrowserWindow } from 'electron'
 import type { EventChannel } from '@shared/ipc'
 import type { AgentEvent } from '@shared/types'
 
+let activitySink: ((event: AgentEvent) => void) | null = null
+export function setActivitySink(fn: (event: AgentEvent) => void) {
+  activitySink = fn
+}
+
 let win: BrowserWindow | null = null
 export const setWindow = (w: BrowserWindow | null) => { win = w }
 export const getWindow = () => win
@@ -50,7 +55,10 @@ function flushDeltas(): void {
       merged.push({ ...d })
     }
   }
-  for (const d of merged) raw('agent:event', d)
+  for (const d of merged) {
+    if (d.t === 'text_delta') activitySink?.({ t: 'text_delta', sessionId: d.sessionId, text: d.text })
+    raw('agent:event', d)
+  }
 }
 
 function dropPending(sessionId: string, t: Delta['t']): void {
@@ -92,6 +100,7 @@ export function send(channel: EventChannel, payload: unknown): void {
       if (e.t === 'text_reset') dropPending(e.sessionId, 'text_delta')
       if (e.t === 'thinking_reset') dropPending(e.sessionId, 'thinking_delta')
       flushDeltas()
+      activitySink?.(e)
       raw(channel, { ...e, __seq: ++seq })
       return
     }

@@ -22,4 +22,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: node --experimental-vm-modules scripts/check-billing-parse.mjs
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno test --allow-all supabase/tests/billing.test.ts
       - run: npm run build

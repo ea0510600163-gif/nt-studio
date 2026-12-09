@@ -1,4 +1,5 @@
-import { SUPABASE_URL, PUBLISHABLE_KEY } from './config.js'
+import { SUPABASE_URL, PUBLISHABLE_KEY } from './config.js?v=2'
+import './effects.js?v=2'
 
 const copy = {
   nav: ['التنقل الرئيسي', 'Main navigation'],
@@ -6,53 +7,64 @@ const copy = {
   navAccount: ['تسجيل الدخول', 'Sign in'],
   navPlans: ['الباقات', 'Plans'],
   navHelp: ['الأسئلة الشائعة', 'FAQ'],
-  headline: ['نموذج مدار، برصيد يناسب عملك.', 'The built-in model, with credits that fit your work.'],
-  intro: ['شغّل محادثاتك ومشاريعك باستخدام نموذج مدار. اختر رصيدك الشهري، وتابع استخدامه من داخل التطبيق.', 'Power your chats and projects with Madar. Choose your monthly credits and track usage in the app.'],
+  navDownload: ['التحميل', 'Download'],
+  headline: ['رصيد مدار… بقدر ما تبني', 'Madar credits — sized to what you build'],
+  intro: ['اختر باقتك الشهرية وسيُضاف رصيدها إلى حسابك مع كل دفعة مؤكدة. تابع الرصيد والاستهلاك والحالة من داخل Pilot نفسه — بلا لوحات جانبية ولا مفاجآت.', 'Pick a monthly plan and its credits land in your account with every confirmed payment. Track balance, usage and status right inside Pilot — no side dashboards, no surprises.'],
   compare: ['قارن الباقات', 'Compare plans'],
   wallet: ['رصيد باقة Plus', 'Plus credit allotment'],
   creditUnit: ['كريدت', 'credits'],
   walletNote: ['يُضاف مع كل دفعة شهرية مؤكدة', 'Added with each confirmed monthly payment'],
   plansTitle: ['اختر رصيدك الشهري', 'Choose your monthly credits'],
-  plansIntro: ['تظهر العملة والإجمالي النهائي في Gumroad قبل تأكيد الاشتراك.', 'Gumroad shows the currency and final total before you subscribe.'],
+  plansIntro: ['أسعار بالدولار الأمريكي، وإجمالي نهائي واضح في صفحة Gumroad قبل أي تأكيد.', 'Prices in USD, with the final total shown clearly in Gumroad before you confirm anything.'],
   loading: ['جارٍ تحميل الباقات…', 'Loading plans…'],
   unavailable: ['تعذّر تحميل الباقات الآن. يمكنك إعادة المحاولة.', 'We could not load the plans. Please try again.'],
-  prelaunch: ['سيتاح الشراء عند اكتمال تجهيز الخدمة.', 'Purchases will open when the service is ready.'],
+  prelaunch: ['سنفتح الشراء فور اكتمال تجهيز الخدمة — الباقات ظاهرة للمعاينة الآن.', 'Purchases open as soon as the service is ready — plans are previewable now.'],
   coming: ['قريبًا', 'Coming soon'],
   subscribe: ['تابع إلى الدفع', 'Continue to checkout'],
   review: ['راجع الباقة', 'Review plan'],
   reviewLabel: ['مراجعة الاشتراك', 'Subscription review'],
   reviewBilling: ['الدفع الشهري', 'Monthly billing'],
   reviewCredits: ['الرصيد مع كل دفعة', 'Credits per payment'],
-  reviewNote: ['يظهر الإجمالي النهائي والضرائب، إن وجدت، في Gumroad قبل تأكيد الدفع. يتجدد الاشتراك شهريًا ويمكن إيقاف التجديد من إيصال Gumroad.', 'Gumroad shows the final total and any taxes before payment. The plan renews monthly. Manage your renewal from your receipt.'],
+  reviewNote: ['الإجمالي النهائي والضرائب — إن وجدت — يظهران في صفحة Gumroad قبل تأكيد الدفع. الاشتراك يتجدد شهريًا، ويمكنك إيقاف التجديد في أي وقت من رابط إدارة الاشتراك في إيصالك.', 'The final total and any taxes appear in Gumroad before you pay. Renews monthly — cancel anytime from the manage-subscription link in your receipt.'],
   reviewBack: ['رجوع للباقات', 'Back to plans'],
   signInContinue: ['سجّل الدخول للمتابعة', 'Sign in to continue'],
-  checkoutFailed: ['تعذّر فتح الدفع. ابدأ مجددًا من تطبيق Pilot.', 'Checkout could not open. Start again from Pilot.'],
-  checkoutPending: ['جارٍ تجهيز صفحة الدفع…', 'Preparing checkout…'],
+  checkoutFailed: ['تعذّر فتح صفحة الدفع هذه المرة، ولم يصلنا تأكيد شراء. حاول لاحقًا — وإن أكملت الدفع في Gumroad فعلًا فتحقق من إيصالك قبل المحاولة مجددًا كي لا تدفع مرتين.', 'Checkout could not open this time and no purchase was confirmed. Try again later — and if you did complete payment in Gumroad, check your receipt before retrying so you do not pay twice.'],
+  checkoutUnavailable: ['الباقة ظاهرة للمعاينة، لكن تجهيز صفحة دفع Gumroad تعذّر هذه المرة — لم تُفتح أي صفحة دفع. حاول مجددًا بعد قليل.', 'The plan shows as previewable, but preparing your Gumroad checkout failed this time — no checkout page was opened. Try again shortly.'],
+  checkoutPending: ['جارٍ تجهيز صفحة دفع آمنة عبر Gumroad…', 'Preparing secure Gumroad checkout…'],
   retry: ['إعادة المحاولة', 'Try again'],
   month: ['/ شهريًا', '/ month'],
   perCycle: ['كريدت مع كل دفعة شهرية', 'credits with each monthly payment'],
-  checkoutNote: ['الدفع عبر Gumroad. يُضاف رصيد الباقة إلى حسابك بعد تأكيد الدفعة، وتدير التجديد من رابط الاشتراك في الإيصال.', 'Checkout is handled by Gumroad. Credits reach your account after payment is confirmed. Manage renewal from your receipt.'],
-  q1: ['أين أرى الرصيد؟', 'Where can I see my balance?'],
-  a1: ['افتح قسم الاشتراك في Pilot لعرض الرصيد المتاح على حسابك.', 'Open Subscription in Pilot to see your available credits.'],
-  q2: ['ما الذي يستهلك الكريدت؟', 'What uses my credits?'],
-  a2: ['طلبات مدار وحدها تُخصم من رصيدك في Pilot. المزوّدون الذين تضيفهم بمفاتيحك يحاسبونك عبر حساباتك لديهم.', 'Madar uses your Pilot balance. Providers connected with your own keys bill through your accounts with them.'],
-  q3: ['كيف ألغي التجديد؟', 'How do I cancel renewal?'],
-  a3: ['افتح رابط إدارة الاشتراك في إيصال Gumroad لإيقاف التجديد. يظهر السعر والموعد قبل الدفع وتجد تفاصيله في إيصالك.', 'Open the manage subscription link in your Gumroad receipt to stop renewal. Billing details are shown at checkout and on your receipt.'],
-  q4: ['ماذا لو لم يظهر الرصيد بعد الدفع؟', 'What if my credits are missing after checkout?'],
-  a4: ['تحقّق من أنك تستخدم الحساب الذي بدأت الشراء منه. احتفظ بإيصال Gumroad للرجوع إلى دعم البائع عند الحاجة.', 'Check that you are signed in to the account that started the purchase. Keep your Gumroad receipt if you need seller support.'],
-  store: ['متجر Gumroad', 'Gumroad store']
+  checkoutNote: ['الدفع بأمان عبر Gumroad. يُضاف رصيد الباقة تلقائيًا بعد تأكيد الدفعة، وتدير التجديد والإلغاء من رابط الاشتراك في إيصالك.', 'Secure checkout via Gumroad. Plan credits are added automatically once payment is confirmed — manage renewal or cancellation from your receipt link.'],
+  trust1: ['دفع آمن عبر Gumroad', 'Secure checkout via Gumroad'],
+  trust2: ['تجديد شهري — أوقفه متى شئت من إيصالك', 'Monthly renewal — cancel anytime from your receipt'],
+  trust3: ['يُضاف الرصيد بعد تأكيد الدفعة', 'Credits added after payment confirmation'],
+  trust4: ['الضرائب تظهر قبل تأكيد الدفع', 'Taxes shown before you pay'],
+  q1: ['أين أرى رصيدي؟', 'Where can I see my balance?'],
+  a1: ['من قسم الاشتراك داخل Pilot: الرصيد المتاح والمحجوز واستهلاكك الأخير في مكان واحد.', 'From the Subscription section in Pilot: available and reserved balance plus recent usage, in one place.'],
+  q2: ['ما الذي يستهلك الكريدت بالضبط؟', 'What exactly uses credits?'],
+  a2: ['طلبات نموذج مدار المدمج فقط، وتُحتسب بعد كل رد حسب رموز الإدخال والإخراج ومعدل باقتك. أما مفاتيح المزوّدين الخاصة بك فتبقى على حساباتهم ولا تمس رصيد مدار.', 'Only built-in Madar model requests, settled after each reply from input/output tokens at your plan rate. Your own provider keys stay on their accounts and never touch your Madar balance.'],
+  q3: ['كيف أوقف التجديد؟', 'How do I stop renewal?'],
+  a3: ['من رابط إدارة الاشتراك الموجود في إيصال Gumroad: السعر وموعد التجديد ظاهران دائمًا قبل الدفع، وبدون أي التزام بعد الإلغاء.', 'From the manage-subscription link in your Gumroad receipt: price and renewal date are always shown before payment, with no commitment after you cancel.'],
+  q4: ['دفعت ولم يظهر الرصيد، ماذا أفعل؟', 'I paid but credits are missing — what now?'],
+  a4: ['أولًا تأكد أنك سجّلت الدخول بنفس بريد الشراء. ثم احتفظ بإيصال Gumroad وتواصل مع دعم البائع من صفحة المتجر عند الحاجة.', 'First make sure you are signed in with the same email used at checkout. Keep your Gumroad receipt and contact seller support from the store page if you still need help.'],
+  store: ['متجر Gumroad', 'Gumroad store'],
+  bridgeReady: ['تم التعرف على حسابك من التطبيق ✓', 'Signed in from the app ✓'],
+  bridgeFailed: ['انتهت صلاحية رابط الدخول من التطبيق. سجّل الدخول من جديد للمتابعة.', 'This app link expired. Sign in again to continue.']
 }
 
 const descriptions = {
-  starter: ['للمهام الخفيفة والمحادثات بين وقت وآخر.', 'For lighter tasks and occasional conversations.'],
-  plus: ['للمشاريع اليومية وجلسات العمل المتكررة.', 'For everyday projects and regular work sessions.'],
-  pro: ['للمشاريع الكثيفة والاستخدام المتواصل.', 'For larger projects and frequent use.']
+  starter: ['مثالية للمهام الخفيفة والمحادثات المتفرقة — ابدأ صغيرًا ووسّع متى احتجت.', 'Perfect for light tasks and occasional chats — start small, scale when you need to.'],
+  plus: ['الأكثر توازنًا للمشاريع اليومية والعمل المتكرر — قيمة كل كريدت أفضل من Starter.', 'The sweet spot for everyday projects and regular work — better value per credit than Starter.'],
+  pro: ['للمشاريع الكثيفة والجلسات الطويلة — أعلى رصيد وأفضل سعر لكل كريدت.', 'For heavy projects and long sessions — the most credits at the best per-credit price.']
 }
 
 const hash = new URLSearchParams(location.hash.slice(1))
-const ticket = hash.get('ticket')
+let ticket = hash.get('ticket')
 const selectedPlan = hash.get('plan')
-if (ticket) history.replaceState(null, '', '#plans')
+const bridgeTicket = hash.get('bridge')
+let bridgeSession
+let bridgeEmail = null
+if (ticket || bridgeTicket) history.replaceState(null, '', '#plans')
 
 const catalog = document.getElementById('catalog')
 const status = document.getElementById('status')
@@ -68,7 +80,7 @@ const dialog = document.getElementById('review')
 const pay = document.getElementById('go-pay')
 const reviewStatus = document.getElementById('review-status')
 
-const choose = (pair) => pair[lang === 'ar' ? 0 : 1]
+const choose = (pair) => (pair ? pair[lang === 'ar' ? 0 : 1] : '')
 const msg = (key) => choose(copy[key])
 const localNumber = (value) => new Intl.NumberFormat(lang === 'ar' ? 'ar-SA' : 'en-US').format(value)
 const price = (amount) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount / 100)
@@ -138,6 +150,12 @@ function translate() {
     else link.searchParams.delete('lang')
     node.href = link.href
   })
+  const navAccount = document.querySelector('.nav-account')
+  if (navAccount && bridgeEmail) {
+    navAccount.textContent = bridgeEmail
+    navAccount.dataset.bridge = 'true'
+    navAccount.setAttribute('title', bridgeEmail)
+  }
   render()
 }
 
@@ -201,13 +219,13 @@ async function checkout(plan) {
       body: JSON.stringify({ plan, ticket }),
       signal: AbortSignal.timeout(8000)
     })
-    if (!response.ok) throw new Error('checkout')
+    if (!response.ok) throw new Error(response.status === 503 ? 'checkout_unavailable' : 'checkout')
     const url = new URL((await response.json()).url)
     if (url.protocol !== 'https:' || !/^[a-z0-9-]+[.]gumroad[.]com$/.test(url.hostname) ||
         url.port || url.username || url.password || !/^\/l\/[a-zA-Z0-9_-]+$/.test(url.pathname)) throw new Error('checkout')
     location.assign(url.href)
-  } catch {
-    reviewStatus.textContent = msg('checkoutFailed')
+  } catch (error) {
+    reviewStatus.textContent = msg(error instanceof Error && error.message === 'checkout_unavailable' ? 'checkoutUnavailable' : 'checkoutFailed')
   } finally {
     checkoutBusy = false
     pay.disabled = false
@@ -222,6 +240,63 @@ language.addEventListener('click', () => {
   history.replaceState(null, '', url)
   translate()
 })
+async function connectBridge(rawTicket) {
+  const exchange = await fetch(SUPABASE_URL + '/functions/v1/account-bridge', {
+    method: 'POST',
+    headers: { apikey: PUBLISHABLE_KEY, 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'exchange', ticket: rawTicket }),
+    signal: AbortSignal.timeout(10000)
+  })
+  if (!exchange.ok) throw new Error('bridge_exchange')
+  const exchanged = await exchange.json()
+  if (typeof exchanged?.token_hash !== 'string' || typeof exchanged?.email !== 'string') throw new Error('bridge_exchange')
+  const verify = await fetch(SUPABASE_URL + '/auth/v1/verify', {
+    method: 'POST',
+    headers: { apikey: PUBLISHABLE_KEY, 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'magiclink', token_hash: exchanged.token_hash }),
+    signal: AbortSignal.timeout(10000)
+  })
+  if (!verify.ok) throw new Error('bridge_verify')
+  const sessionData = await verify.json()
+  if (typeof sessionData.access_token !== 'string' || !sessionData.user?.email_confirmed_at) throw new Error('bridge_verify')
+  bridgeSession = sessionData.access_token
+  bridgeEmail = exchanged.email
+  const navAccount = document.querySelector('.nav-account')
+  if (navAccount) {
+    navAccount.textContent = bridgeEmail
+    navAccount.dataset.bridge = 'true'
+    navAccount.setAttribute('title', bridgeEmail)
+  }
+  announce('bridgeReady')
+}
+
+async function resumeBridgeCheckout() {
+  if (!bridgeSession || !selectedPlan || checkoutBusy) return
+  try {
+    const response = await fetch(SUPABASE_URL + '/rest/v1/rpc/create_billing_checkout', {
+      method: 'POST',
+      headers: { apikey: PUBLISHABLE_KEY, authorization: 'Bearer ' + bridgeSession, 'content-type': 'application/json' },
+      body: JSON.stringify({ p_plan: selectedPlan }),
+      signal: AbortSignal.timeout(10000)
+    })
+    const created = await response.json().catch(() => null)
+    if (!response.ok || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(created ?? '')) throw new Error('bridge_ticket')
+    ticket = created
+    const plan = plans.find((item) => item.id === selectedPlan)
+    if (plan) openReview(plan)
+  } catch {
+    announce('bridgeFailed')
+  }
+}
+
 retry.addEventListener('click', () => { void loadCatalog() })
 translate()
-void loadCatalog()
+void loadCatalog().then(async () => {
+  if (!bridgeTicket) return
+  try {
+    await connectBridge(bridgeTicket)
+    await resumeBridgeCheckout()
+  } catch {
+    announce('bridgeFailed')
+  }
+})

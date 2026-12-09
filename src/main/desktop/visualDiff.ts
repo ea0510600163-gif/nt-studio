@@ -105,7 +105,7 @@ export function stuckAlternatives(kind: string, x?: number, y?: number): string 
     'بدائل متاحة عند الحاجة:\n' +
     '1) في المتصفح: key "ctrl+l" يبرز شريط العنوان، ثم type بنص الرابط/الاستعلام (+ Enter).\n' +
     '2) key "Tab" أو "shift+Tab" للتنقل بين العناصر، أو scroll إن كان العنصر خارج الشاشة.\n' +
-    '3) screenshot جديدة أو desktop_app action="list_windows" للتحقق من النافذة النشطة.\n' +
+    '3) screenshot جديدة أو computer action="list_windows" للتحقق من النافذة النشطة.\n' +
     '4) إن كان الموقع بطيئاً: wait ثانيتان ثم فحص جديد.'
   )
 }

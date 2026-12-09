@@ -20,13 +20,21 @@ Deno.serve(async (req) => {
     if (pendingError) throw new Error('pending_payments_lookup_failed')
 
     let paymentStatus: string | undefined
-    for (const saleId of new Set([...pending.map((payment) => payment.sale_id), ...(body?.sale_id ? [body.sale_id] : [])])) {
-      if (!paymentConfigured()) break
-      const payment = await applySale(admin, saleId, email)
-      if (saleId === body?.sale_id) paymentStatus = payment.status
+    const saleIds = [...new Set([...pending.map((payment) => payment.sale_id), ...(body?.sale_id ? [body.sale_id] : [])])]
+    if (paymentConfigured()) {
+      for (let offset = 0; offset < saleIds.length; offset += 4) {
+        await Promise.all(saleIds.slice(offset, offset + 4).map(async (saleId) => {
+          const payment = await applySale(admin, saleId, email)
+          if (saleId === body?.sale_id) paymentStatus = payment.status
+        }))
+      }
     }
+    const { count: remaining, error: remainingError } = await admin.from('gumroad_payments').select('sale_id', { count: 'exact', head: true })
+      .eq('buyer_email', email).is('user_id', null)
+    if (remainingError) throw new Error('pending_payments_lookup_failed')
+    if ((remaining ?? 0) > 0) return json({ error: 'wallet_sync_incomplete', remaining }, 503, { 'cache-control': 'no-store' })
     const { data, error } = await admin.from('profiles')
-      .select('credits, reserved, plan_id, subscription_status, current_period_end, updated_at').eq('user_id', user.id).maybeSingle()
+      .select('credits, reserved, plan_id, subscription_status, current_period_end, updated_at, lifetime_access').eq('user_id', user.id).maybeSingle()
     if (error) throw new Error('wallet_lookup_failed')
     if (!data) return json({ error: 'wallet_not_found' }, 404)
     return json({ ...data, available: Math.max(data.credits - data.reserved, 0), payment_status: paymentStatus }, 200, { 'cache-control': 'no-store' })

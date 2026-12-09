@@ -115,12 +115,12 @@ test('حذف مسار خطر ومدمّر، والقراءة العادية آم
 })
 
 test('الملفات الحساسة خطرة قراءةً وكتابةً، والعادية آمنة', () => {
-  const sensitive = ['.env', '.env.local', 'C:\\Users\\m\\.ssh\\id_rsa', 'cert.pem', 'private.key', 'bundle.pfx', 'keystore.jks', 'config\\passwords.json', 'secrets.yml', '.npmrc', 'vault.kdbx', 'C:\\Wallet\\wallet.dat']
+  const sensitive = ['.env', '.env.local', 'prod.env', 'client_secret.json', 'app-secret.json', 'C:\\Users\\m\\.ssh\\id_rsa', 'cert.pem', 'private.key', 'bundle.pfx', 'keystore.jks', 'config\\passwords.json', 'secrets.yml', '.npmrc', 'vault.kdbx', 'C:\\Wallet\\wallet.dat']
   for (const p of sensitive) {
     assert.equal(isRisky('read_file', { path: p }).risky, true, `توقّع خطر: ${p}`)
     assert.equal(isRisky('write_file', { path: p, content: 'x' }).risky, true, `توقّع خطر كتابة: ${p}`)
   }
-  const normal = ['src/app.tsx', 'notes.txt', 'package.json', 'README.md', 'keys.md', 'env.d.ts']
+  const normal = ['src/app.tsx', 'notes.txt', 'package.json', 'README.md', 'keys.md', 'env.d.ts', '.envrc', 'environment.ts']
   for (const p of normal) assert.equal(isRisky('read_file', { path: p }).risky, false, `توقّع أمان: ${p}`)
   assert.equal(isRisky('read_file', { paths: ['src/a.ts', '.env'] }).risky, true)
   assert.equal(isRisky('browser_upload', { paths: 'C:\\keys\\id_rsa', ref: 3 }).risky, true)
@@ -129,6 +129,21 @@ test('الملفات الحساسة خطرة قراءةً وكتابةً، وا�
 test('grep على ملف حساس وأمر يقرأ .env يمرّان عبر بوابة الموافقة', () => {
   assert.equal(isRisky('grep', { path: '.env' }).risky, true)
   assert.equal(isRisky('run_command', { command: 'Get-Content .env' }).risky, true)
+  assert.equal(isRisky('run_command', { command: 'Get-Content .env -Raw' }).risky, true)
+  assert.equal(isRisky('run_command', { command: 'Get-Content key.pem -Raw' }).risky, true)
+  assert.equal(isRisky('run_command', { command: 'echo $env:API_KEY' }).risky, true)
+  assert.equal(isRisky('run_command', { command: "Set-Content out.txt 'x'" }).risky, true)
+})
+
+test('browser_eval وحافظة الحاسوب وweb_open المحلي تُبوَّب، والعام آمن', () => {
+  assert.equal(isRisky('browser_eval', { js: 'document.title' }).risky, true)
+  assert.equal(isRisky('computer', { action: 'clipboard_read' }).risky, true)
+  assert.equal(isRisky('computer', { action: 'screenshot' }).risky, false)
+  assert.equal(isRisky('web_open', { target: 'http://192.168.1.1/admin' }).risky, true)
+  assert.equal(isRisky('web_open', { target: 'https://example.com/page' }).risky, false)
+  assert.equal(isRisky('web_open', { target: 'password reset tutorial' }).risky, false)
+  assert.equal(isRisky('preview_open', { path: 'C:\\proj\\.env' }).risky, true)
+  assert.equal(isRisky('preview_open', { path: 'C:\\proj\\index.html' }).risky, false)
 })
 
 test('قراءة متغيرات البيئة خطر غير مدمّر، وبقية أقسام system_info آمنة', () => {
@@ -178,7 +193,7 @@ test('النشر والرفع الخارجي خطران، وبقية الأدو�
   assert.equal(isRisky('browser_upload', { paths: 'photo.png', ref: 4 }).risky, true)
   const safe = [
     ['computer', { action: 'left_click', coordinate: [10, 10] }],
-    ['desktop_app', { action: 'open_app', app: 'chrome' }],
+    ['computer', { action: 'open_app', app: 'chrome' }],
     ['grep', { pattern: 'password', path: 'src' }],
     ['list_dir', { path: '.' }],
     ['glob', { pattern: 'src/**/*.ts' }],

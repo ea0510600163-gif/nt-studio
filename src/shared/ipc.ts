@@ -12,6 +12,7 @@ import type {
   IntegrationId,
   IntegrationState,
   LoadedSession,
+  LocalAgentInfo,
   ModelInfo,
   ModelRef,
   PickedFile,
@@ -29,9 +30,12 @@ import type {
 
 export const EVENT_CHANNELS = [
   'agent:event',
+  'account:changed',
+  'account:wallet-changed',
   'preview:state',
   'computer:state',
   'computer:hud',
+  'computer:hudMotion',
   'ui:focus',
   'fs:changed',
   'term:data',
@@ -49,13 +53,52 @@ export interface TestResult {
   message: string
 }
 
+export interface AccountState {
+  authenticated: boolean
+  email: string | null
+  pending: boolean
+  error: string | null
+}
+
+export interface AccountWallet {
+  plan_id: string
+  subscription_status: string
+  credits: number
+  reserved: number
+  available: number
+  current_period_end: string | null
+  lifetime_access?: boolean
+}
+
+export interface AccountActivation {
+  status: 'applied' | 'stale'
+  delta?: number
+}
+
+export interface AccountWalletEvent {
+  wallet: AccountWallet | null
+  error: string | null
+}
+
 export interface NtApi {
+  account: {
+    state(): Promise<AccountState>
+    wallet(): Promise<AccountWallet>
+    activateLicense(licenseKey: string): Promise<AccountActivation>
+    signIn(): Promise<void>
+    signOut(): Promise<void>
+    openCheckout(plan: string | null): Promise<void>
+  }
   providers: {
     list(): Promise<ProviderPublic[]>
     save(input: ProviderInput): Promise<ProviderPublic>
     remove(id: string): Promise<void>
     test(id: string, modelId?: string): Promise<TestResult>
     fetchModels(input: Pick<ProviderInput, 'baseUrl' | 'apiKey' | 'apiStyle' | 'id'>): Promise<ModelInfo[]>
+  }
+  agents: {
+    scan(): Promise<LocalAgentInfo[]>
+    link(id: string, modelIds: string[]): Promise<ProviderPublic>
   }
   settings: {
     get(): Promise<Settings>
@@ -123,8 +166,14 @@ export interface NtApi {
     payload(): Promise<HudPayload | null>
     control(action: ComputerControlAction): Promise<void>
     setExpanded(expanded: boolean): Promise<void>
-    setSpeech(speech: boolean): Promise<void>
+    setPanelHeight(height: number): Promise<void>
+    quit(): Promise<void>
     setInteractive(interactive: boolean): Promise<void>
+    hide(): Promise<void>
+    answer(askId: string, value: string): Promise<void>
+    dragStart(x: number, y: number): Promise<void>
+    dragMove(x: number, y: number): Promise<void>
+    dragEnd(): Promise<void>
   }
   window: {
     minimize(): Promise<void>

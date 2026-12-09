@@ -1,49 +1,45 @@
 import { shell } from 'electron'
 import { execFile } from 'child_process'
-import { existsSync, readdirSync, statSync } from 'fs'
+import { existsSync } from 'fs'
+import { readdir } from 'node:fs/promises'
 import { join } from 'path'
 import { learnApp, learnedApp } from '../agent/agentNotes'
 import { sleep } from '../util/index'
 import { externalUrlVerdict } from '../util/externalUrl'
 import { APP_ALIASES } from './appAliases'
 
-export function findStartMenuShortcut(query: string): string | null {
-  const q = query.trim().toLowerCase()
+export async function findStartMenuShortcut(query: string): Promise<string | null> {
+  let q = query.trim().toLowerCase()
+  if (q.endsWith('.exe')) q = q.slice(0, -4)
   if (!q) return null
+  const alt = q === 'mspaint' ? 'paint' : q === 'paint' ? 'mspaint' : ''
   const roots = [
     process.env['ProgramData'] ? join(process.env['ProgramData'], 'Microsoft', 'Windows', 'Start Menu', 'Programs') : '',
     process.env['APPDATA'] ? join(process.env['APPDATA'], 'Microsoft', 'Windows', 'Start Menu', 'Programs') : '',
     process.env['LOCALAPPDATA'] ? join(process.env['LOCALAPPDATA'], 'Programs') : ''
-  ].filter((p) => p && existsSync(p))
+  ].filter(Boolean)
 
   const matches: { path: string; score: number }[] = []
-  const walk = (dir: string, depth: number) => {
+  const walk = async (dir: string, depth: number): Promise<void> => {
     if (depth > 3 || matches.length > 25) return
-    let entries: string[] = []
+    let entries
     try {
-      entries = readdirSync(dir)
-    } catch {
-      return
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch (error) {
+      if (['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) return
+      throw error
     }
-    for (const name of entries) {
-      const full = join(dir, name)
-      let st
-      try {
-        st = statSync(full)
-      } catch {
-        continue
-      }
-      if (st.isDirectory()) {
-        walk(full, depth + 1)
-      } else if (/\.(lnk|exe)$/i.test(name)) {
-        const base = name.replace(/\.(lnk|exe)$/i, '').toLowerCase()
-        if (base === q) matches.push({ path: full, score: 100 })
-        else if (base.startsWith(q)) matches.push({ path: full, score: 80 })
-        else if (base.includes(q)) matches.push({ path: full, score: 60 })
+    for (const entry of entries) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) await walk(full, depth + 1)
+      else if (entry.isFile() && /\.(lnk|exe)$/i.test(entry.name)) {
+        const base = entry.name.replace(/\.(lnk|exe)$/i, '').toLowerCase()
+        const score = base === q || (alt && base === alt) ? 100 : base.startsWith(q) ? 80 : base.includes(q) ? 60 : 0
+        if (score) matches.push({ path: full, score })
       }
     }
   }
-  for (const r of roots) walk(r, 0)
+  for (const root of roots) await walk(root, 0)
   matches.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
   return matches[0]?.path ?? null
 }
@@ -117,7 +113,7 @@ export async function launchApplication(
     return { ok: true, message: `أُرسل أمر تشغيل البرنامج من المسار: ${mapped}` }
   }
 
-  const shortcut = findStartMenuShortcut(raw) || (mapped !== raw ? findStartMenuShortcut(mapped) : null)
+  const shortcut = await findStartMenuShortcut(raw) || (mapped !== raw ? await findStartMenuShortcut(mapped) : null)
   if (shortcut && !(await startTarget(shortcut, args))) {
     learnApp(raw, shortcut)
     return { ok: true, message: `أُرسل أمر تشغيل التطبيق من قائمة ابدأ: ${shortcut}` }

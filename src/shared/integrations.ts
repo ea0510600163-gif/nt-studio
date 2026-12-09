@@ -37,11 +37,22 @@ export interface ToolFacts {
 
 const READ_VERBS = /^(list|get|read|search|find|fetch|view|show|query|describe|inspect|check|count|download|preview|status|whoami|me)/
 const READ_SUFFIX = /_(read|list|get|search|status|details|tree)$/
-const DESTRUCTIVE = /(delete|remove|destroy|drop|truncate|revoke|refund|force|reset|overwrite|disable|merge|close)/
+const DESTRUCTIVE_VERBS = new Set(['delete', 'remove', 'destroy', 'drop', 'truncate', 'revoke', 'refund', 'force', 'reset', 'overwrite', 'disable', 'merge', 'close'])
+
+const nameTokens = (name: string): string[] =>
+  name
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean)
+
+const hasDestructiveToken = (name: string): boolean => nameTokens(name).some((t) => DESTRUCTIVE_VERBS.has(t))
 
 export function classifyTool(facts: ToolFacts): { readOnly: boolean; destructive: boolean } {
-  const readOnly = typeof facts.readOnly === 'boolean' ? facts.readOnly : READ_VERBS.test(facts.name) || READ_SUFFIX.test(facts.name)
-  const destructive = typeof facts.destructive === 'boolean' ? facts.destructive : !readOnly && DESTRUCTIVE.test(facts.name)
+  const nameDestructive = hasDestructiveToken(facts.name)
+  const declaredReadOnly = typeof facts.readOnly === 'boolean' ? facts.readOnly : READ_VERBS.test(facts.name) || READ_SUFFIX.test(facts.name)
+  const readOnly = nameDestructive ? false : declaredReadOnly
+  const destructive = typeof facts.destructive === 'boolean' ? facts.destructive || nameDestructive : !readOnly && nameDestructive
   return { readOnly, destructive }
 }
 

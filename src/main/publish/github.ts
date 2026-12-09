@@ -68,7 +68,8 @@ async function api<T>(token: string, method: string, path: string, body?: unknow
       'X-GitHub-Api-Version': '2022-11-28',
       'Content-Type': 'application/json'
     },
-    body: body === undefined ? undefined : JSON.stringify(body)
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(30_000)
   })
   const data = (await res.json().catch(() => ({}))) as T & { message?: string }
   if (!res.ok && !allow.includes(res.status)) throw new Error(`GitHub ${res.status}: ${data.message ?? ''}`.trim())
@@ -81,11 +82,11 @@ export async function publishSite(token: string, files: SiteFile[], repoName: st
   const owner = user.login
   const existing = await api<{ default_branch: string }>(token, 'GET', `/repos/${owner}/${repo}`, undefined, [404])
   if (existing.status === 404) {
-    await api(token, 'POST', '/user/repos', { name: repo, auto_init: true, public: true, description: 'NT Studio site' })
+    await api(token, 'POST', '/user/repos', { name: repo, auto_init: true, public: true, description: 'Pilot site' })
   }
   const branch = existing.status === 200 ? existing.data.default_branch : 'main'
   for (const f of files) {
-    const path = `/repos/${owner}/${repo}/contents/${encodeURI(f.path)}`
+    const path = `/repos/${owner}/${repo}/contents/${f.path.split('/').map(encodeURIComponent).join('/')}`
     const current = await api<{ sha?: string }>(token, 'GET', `${path}?ref=${branch}`, undefined, [404])
     await api(token, 'PUT', path, {
       message: `Publish ${f.path}`,

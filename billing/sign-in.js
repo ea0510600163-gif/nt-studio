@@ -1,32 +1,34 @@
-import { AUTH_ENABLED, SUPABASE_URL, PUBLISHABLE_KEY } from './config.js'
-import { siteLanguage } from './site-language.js'
+import { AUTH_ENABLED, SUPABASE_URL, PUBLISHABLE_KEY } from './config.js?v=2'
+import './effects.js?v=2'
+import { siteLanguage } from './site-language.js?v=2'
 
 const copy = {
   title: ['تسجيل الدخول — Pilot', 'Sign in — Pilot'],
   nav: ['التنقل الرئيسي', 'Main navigation'],
   home: ['الرئيسية', 'Home'],
   plans: ['الباقات', 'Plans'],
-  titleMain: ['أهلًا بك في Pilot', 'Welcome to Pilot'],
-  intro: ['أنشئ حسابًا أو سجّل الدخول لمتابعة رصيدك واشتراكاتك.', 'Create an account or sign in to manage your credits and subscriptions.'],
+  download: ['التحميل', 'Download'],
+  titleMain: ['أهلًا بعودتك إلى Pilot', 'Welcome back to Pilot'],
+  intro: ['سجّل دخولك مرة واحدة لمتابعة رصيدك واشتراكاتك — في المتصفح وداخل التطبيق.', 'Sign in once to manage your credits and subscriptions — in the browser and inside the app.'],
   google: ['المتابعة مع Google', 'Continue with Google'],
   github: ['المتابعة مع GitHub', 'Continue with GitHub'],
   email: ['البريد الإلكتروني', 'Email address'],
-  emailButton: ['أرسل رابط الدخول', 'Send sign-in link'],
-  welcome: ['100 كريدت ترحيبية للحسابات الجديدة المؤهلة عند إطلاق الخدمة.', '100 welcome credits for eligible new accounts at launch.'],
+  emailButton: ['أرسل رابط الدخول بريديًا', 'Email me a sign-in link'],
+  welcome: ['رصيدك واشتراكاتك بانتظارك — سجّل الدخول وستجد كل شيء كما تركته.', 'Your credits and subscriptions are waiting — sign in and pick up right where you left off.'],
   loading: ['جارٍ التحقق من طرق الدخول…', 'Checking sign-in methods…'],
-  unavailable: ['التسجيل قيد التجهيز. يمكنك تصفح الموقع والباقات.', 'Sign-in is being set up. You can browse the site and plans.'],
-  providerUnavailable: ['بعض طرق الدخول قيد التجهيز.', 'Some sign-in methods are being set up.'],
-  initial: ['سنرسل رابطًا لتأكيد البريد والدخول.', 'We will send you a link to verify your email and sign in.'],
+  unavailable: ['التسجيل قيد التجهيز مؤقتًا. يمكنك تصفح الموقع والباقات بحرية.', 'Sign-in is being set up right now. You can browse the site and plans freely.'],
+  providerUnavailable: ['بعض طرق الدخول قيد التجهيز — جرّب البريد أو GitHub.', 'Some sign-in methods are being set up — try email or GitHub.'],
+  initial: ['سنرسل لك رابطًا آمنًا لتأكيد بريدك والدخول — يصل عادة خلال دقيقة.', 'We will email you a secure link to confirm your address and sign in — usually within a minute.'],
   sending: ['جارٍ إرسال الرابط…', 'Sending your link…'],
-  sent: ['أرسلنا رابط الدخول. افتحه على الجهاز والمتصفح نفسيهما.', 'We sent a sign-in link. Open it on this device in this browser.'],
-  failed: ['تعذّر إكمال تسجيل الدخول. أعد المحاولة من هذه الصفحة.', 'Sign-in could not be completed. Start again on this page.'],
+  sent: ['أُرسل الرابط! افتحه على هذا الجهاز وفي هذا المتصفح نفسه لإتمام الدخول.', 'Link sent! Open it on this device in this same browser to finish signing in.'],
+  failed: ['تعذّر إكمال تسجيل الدخول. ابدأ من جديد من هذه الصفحة — خيارات الدخول ما زالت متاحة.', 'Sign-in could not be completed. Start again from this page — your sign-in options are still here.'],
   exchange: ['جارٍ تأكيد تسجيل الدخول…', 'Confirming sign-in…'],
-  desktopReady: ['تم التحقق. افتح Pilot لإكمال الربط.', 'Verification complete. Open Pilot to finish connecting.'],
-  signedIn: ['أنت مسجّل الدخول.', 'You are signed in.'],
+  desktopReady: ['تم التحقق من بريدك. افتح Pilot الآن لإكمال الربط.', 'Email verified. Open Pilot now to finish connecting.'],
+  signedIn: ['تم تسجيل الدخول بنجاح. أهلًا بك في Pilot!', 'Signed in successfully. Welcome to Pilot!'],
   open: ['فتح Pilot', 'Open Pilot'],
   continue: ['تابع مراجعة الباقة', 'Continue to plan review'],
-  opening: ['جارٍ تجهيز الباقة…', 'Preparing your plan…'],
-  planError: ['تعذّر فتح هذه الباقة الآن. يمكنك الرجوع للباقات.', 'We could not open this plan. You can go back to the plans page.']
+  opening: ['جارٍ فتح صفحة الدفع بأمان…', 'Opening secure checkout…'],
+  planError: ['تعذّر فتح هذه الباقة الآن. يمكنك الرجوع إلى الباقات والمحاولة بعد قليل.', 'We could not open this plan right now. Head back to plans and try again shortly.']
 }
 
 const storeKey = 'nt.desktop-or-browser-pkce'
@@ -36,6 +38,7 @@ const fragment = new URLSearchParams(address.hash.slice(1))
 const challenge = fragment.get('challenge')
 const state = fragment.get('state')
 const desktop = /^[A-Za-z0-9_-]{43}$/.test(challenge ?? '') && /^[A-Za-z0-9_-]{24,128}$/.test(state ?? '') ? { challenge, state } : null
+const loopback = desktop && /^\d{2,5}$/.test(fragment.get('port') ?? '') ? fragment.get('port') : null
 const planQuery = address.searchParams.get('plan')
 const wantedPlan = /^(starter|plus|pro)$/.test(planQuery ?? '') ? planQuery : null
 const code = address.searchParams.get('code')
@@ -63,6 +66,7 @@ let pendingPlan
 const label = siteLanguage(copy, (t) => { status.textContent = t(statusKey) })
 function announce(key) {
   statusKey = key
+  status.dataset.state = key
   status.textContent = label(key)
 }
 
@@ -85,6 +89,7 @@ async function prepareFlow() {
   if (desktop) {
     pending.desktopState = desktop.state
     pending.challenge = desktop.challenge
+    if (loopback) pending.loopback = loopback
   } else {
     pending.verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
     pending.challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pending.verifier))))
@@ -154,10 +159,13 @@ async function finishSignIn() {
   }
   options.hidden = true
   if (/^[A-Za-z0-9_-]{24,128}$/.test(pending.desktopState ?? '')) {
-    openStudio.href = 'nt-studio://account/sign-in?' + new URLSearchParams({ code, state: pending.desktopState })
+    const params = new URLSearchParams({ code, state: pending.desktopState })
+    const target = /^\d{2,5}$/.test(pending.loopback ?? '') ? 'http://127.0.0.1:' + pending.loopback + '/?' + params : 'nt-studio://account/sign-in?' + params
+    openStudio.href = target
     localStorage.removeItem(storeKey)
     actions.hidden = false
     announce('desktopReady')
+    if (target.startsWith('http://127.0.0.1:')) setTimeout(() => location.assign(target), 900)
     return
   }
   if (!/^[A-Za-z0-9_-]{43}$/.test(pending.verifier ?? '')) throw new Error('missing_verifier')
@@ -210,9 +218,7 @@ async function init() {
   if (incomingError) {
     localStorage.removeItem(storeKey)
     announce('failed')
-    return
-  }
-  if (code) {
+  } else if (code) {
     try { await finishSignIn() } catch { announce('failed') }
     if (statusKey !== 'failed') return
     options.hidden = false

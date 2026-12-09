@@ -41,7 +41,7 @@ export function normalizeSettings(s: Settings): Settings {
   const ref = (value: unknown): ModelRef | null => {
     if (!value || typeof value !== 'object') return null
     const r = value as { providerId?: unknown; modelId?: unknown }
-    return typeof r.providerId === 'string' && typeof r.modelId === 'string' ? { providerId: r.providerId, modelId: r.modelId } : null
+    return typeof r.providerId === 'string' && r.providerId.trim() && typeof r.modelId === 'string' && r.modelId.trim() ? { providerId: r.providerId, modelId: r.modelId } : null
   }
   return {
     language: s.language === 'en' ? 'en' : 'ar',
@@ -66,6 +66,7 @@ export const LIMITS = {
   uiOutputChars: 16000,
   llmConnectMs: 75_000,
   llmIdleMs: 180_000,
+  llmTotalMs: 600_000,
   thinkingChars: 100_000,
   retryAttempts: 10
 }

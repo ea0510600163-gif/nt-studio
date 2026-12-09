@@ -5,12 +5,24 @@ import { isLocalUrl } from '../shared/trusted'
 const inv = (ch: string, ...a: unknown[]) => ipcRenderer.invoke(ch, ...a)
 
 const api: NtApi = {
+  account: {
+    state: () => inv('account:state'),
+    wallet: () => inv('account:wallet'),
+    activateLicense: (licenseKey) => inv('account:activateLicense', licenseKey),
+    signIn: () => inv('account:signIn'),
+    openCheckout: (plan: string | null) => inv('account:openCheckout', plan),
+    signOut: () => inv('account:signOut')
+  },
   providers: {
     list: () => inv('providers:list'),
     save: (i) => inv('providers:save', i),
     remove: (id) => inv('providers:remove', id),
     test: (id, m) => inv('providers:test', id, m),
     fetchModels: (i) => inv('providers:fetchModels', i)
+  },
+  agents: {
+    scan: () => inv('agents:scan'),
+    link: (id, modelIds) => inv('agents:link', id, modelIds)
   },
   settings: {
     get: () => inv('settings:get'),
@@ -78,8 +90,14 @@ const api: NtApi = {
     payload: () => inv('hud:payload'),
     control: (action) => inv('hud:control', action),
     setExpanded: (expanded) => inv('hud:setExpanded', expanded),
-    setSpeech: (speech) => inv('hud:setSpeech', speech),
-    setInteractive: (interactive) => inv('hud:setInteractive', interactive)
+    setPanelHeight: (height) => inv('hud:setPanelHeight', height),
+    quit: () => inv('hud:quit'),
+    setInteractive: (interactive) => inv('hud:setInteractive', interactive),
+    hide: () => inv('hud:hide'),
+    answer: (askId, value) => inv('hud:answer', askId, value),
+    dragStart: (x, y) => inv('hud:dragStart', x, y),
+    dragMove: (x, y) => inv('hud:dragMove', x, y),
+    dragEnd: () => inv('hud:dragEnd')
   },
   window: {
     minimize: () => inv('window:minimize'),

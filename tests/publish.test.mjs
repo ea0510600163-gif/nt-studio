@@ -27,6 +27,18 @@ test('listSiteFiles يتجاهل node_modules ويعيد المسارات بشر
   assert.deepEqual(paths, ['css/a.css', 'index.html'])
 })
 
+test('listSiteFiles يتخطى الملفات الحساسة ومجلد .agent', () => {
+  const root = mkdtempSync(join(tmpdir(), 'site-'))
+  mkdirSync(join(root, '.agent'))
+  writeFileSync(join(root, '.agent', 'memory.json'), '{}')
+  writeFileSync(join(root, 'index.html'), '<h1>hi</h1>')
+  writeFileSync(join(root, '.env'), 'API_KEY=x')
+  writeFileSync(join(root, 'key.pem'), 'secret')
+  writeFileSync(join(root, 'client_secret.json'), '{}')
+  const paths = P.listSiteFiles(root).map((f) => f.path)
+  assert.deepEqual(paths, ['index.html'])
+})
+
 test('listSiteFiles يرفض مجلداً بلا index.html', () => {
   const root = mkdtempSync(join(tmpdir(), 'site-'))
   writeFileSync(join(root, 'a.txt'), 'x')

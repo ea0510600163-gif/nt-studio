@@ -5,19 +5,10 @@ import { catalogIssues } from './helpers/catalogIssues.mjs'
 
 const at = (name) => PRESETS.find((p) => p.name === name)
 
-test('SubQ Savant 1.4 إعداد جاهز بمواصفات الموقع الرسمي', () => {
-  const p = at('SubQ Savant')
-  assert.ok(p, 'لا يوجد إعداد SubQ')
-  assert.equal(p.baseUrl, 'https://api.subq.ai/v1')
-  assert.equal(p.apiStyle, 'openai')
-  assert.equal(p.keyUrl, 'https://console.subq.ai')
-  assert.equal(p.docsUrl, 'https://docs.subq.ai/using-the-api/generate-text/')
-  const model = p.models.find((m) => m.id === 'subq-savant-1.4')
-  assert.ok(model, 'لا يوجد النموذج subq-savant-1.4')
-  assert.equal(model.contextWindow, 4_000_000)
-  assert.equal(model.vision, true)
-  assert.equal(model.tools, true)
-  assert.deepEqual(model.cost, { input: 0.1, output: 0.5, cacheRead: 0.01 })
+test('SubQ remains behind Madar and is not offered as a direct client preset', () => {
+  assert.equal(at('SubQ Savant'), undefined)
+  assert.equal(at('Madar')?.models[0]?.id, 'nt-studio-madar')
+  assert.equal(at('Madar')?.models[0]?.maxOutput, 20_000)
 })
 
 test('المزوّدون الجاهزون يغطون المنصات المطلوبة', () => {
@@ -34,13 +25,15 @@ test('المزوّدون الجاهزون يغطون المنصات المطلو
   }
   for (const [name, baseUrl] of Object.entries(expected)) assert.equal(at(name)?.baseUrl, baseUrl, name)
   assert.equal(PRESETS.length, 14)
+  assert.equal(at('Madar')?.apiStyle, 'openai')
+  assert.equal(at('Madar')?.models[0]?.id, 'nt-studio-madar')
+  assert.equal(at('Madar')?.models[0]?.maxOutput, 20_000)
 })
 
 test('كل مزوّد جاهز بمفتاح له رابط مفتاح ووثائق رسميان', () => {
   for (const p of PRESETS.filter((x) => x.keyUrl)) {
     assert.match(p.keyUrl, /^https:\/\//, `${p.name}: رابط المفتاح`)
     assert.match(p.docsUrl, /^https:\/\//, `${p.name}: رابط الوثائق`)
-    assert.ok(p.summary?.ar && p.summary?.en, `${p.name}: وصف`)
   }
   assert.ok(PRESETS.filter((p) => p.keyUrl).length >= 9)
 })

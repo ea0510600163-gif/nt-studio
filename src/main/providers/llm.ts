@@ -1,6 +1,6 @@
 import { errMsg, uid } from '../util/index'
 import { catalogFor } from '../../shared/catalogs'
-import { authHeaders, endpointUrl, isAzureOpenAi } from '../../shared/endpoint'
+import { authHeaders, endpointUrl, isAzureOpenAi, isMadarEndpoint } from '../../shared/endpoint'
 import { enrichModel, metaFromItem, modelId } from '../../shared/modelMeta'
 import type { ApiStyle, ModelInfo } from '../../shared/types'
 import { anthropicBlocks, newAnthropicState, reduceAnthropic } from './anthropicParse'
@@ -23,20 +23,33 @@ import { encodeMessagesXml, parseXmlCalls, xmlToolsPrompt } from './xmlTools'
 
 const completionTokenProviders = new Set<string>()
 
+async function finishCall(req: LlmRequest, call: Promise<LlmResult>): Promise<LlmResult> {
+  const result = await call
+  if (isMadarEndpoint(req.target.provider.baseUrl)) {
+    const { scheduleAccountWalletRefresh } = await import('../account')
+    scheduleAccountWalletRefresh()
+  }
+  return result
+}
+
 export async function callLlm(req: LlmRequest, h: LlmHandlers): Promise<LlmResult> {
+  if (req.target.provider.tool === 'opencode') {
+    const { runOpenCodeTool } = await import('./opencodeTool')
+    return finishCall(req, runOpenCodeTool(req, h))
+  }
   const native = req.target.model.tools && req.tools.length > 0
   const onThinking = h.onThinking ?? (() => {})
   const onToolStart = h.onToolStart ?? (() => {})
   const vision = req.target.model.vision
   if (!native) {
-    if (!req.tools.length) return dispatchStyle(req, h.onText, onThinking, onToolStart, vision, false)
-    return runXml(req, h)
+    if (!req.tools.length) return finishCall(req, dispatchStyle(req, h.onText, onThinking, onToolStart, vision, false))
+    return finishCall(req, runXml(req, h))
   }
   try {
-    return await dispatchStyle(req, h.onText, onThinking, onToolStart, vision, true)
+    return await finishCall(req, dispatchStyle(req, h.onText, onThinking, onToolStart, vision, true))
   } catch (e) {
     if (!isNativeToolRejection400(e)) throw e
-    return await runXml(req, h)
+    return await finishCall(req, runXml(req, h))
   }
 }
 
@@ -55,7 +68,7 @@ function dispatchStyle(
   vision: boolean,
   native: boolean
 ): Promise<LlmResult> {
-  const style = req.target.model.apiStyle ?? req.target.provider.apiStyle
+  const style = isMadarEndpoint(req.target.provider.baseUrl) ? 'openai' : req.target.model.apiStyle ?? req.target.provider.apiStyle
   return style === 'anthropic'
     ? anthropic(req, onText, onThinking, onToolStart, vision, native)
     : style === 'responses'
@@ -141,6 +154,7 @@ export function toOpenAi(system: string, msgs: Msg[], vision: boolean): any[] {
       const text = m.content.map((b) => (b.type === 'text' ? b.text : '')).join('')
       const reasoning = m.content.map((b) => (b.type === 'thinking' ? b.text : '')).join('')
       const calls = m.content.filter((b): b is Extract<Block, { type: 'tool_use' }> => b.type === 'tool_use')
+      if (!text && !calls.length) continue
       const msg: any = { role: 'assistant', content: text || (calls.length ? null : '') }
       if (calls.length) {
         msg.tool_calls = calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.input ?? {}) } }))
@@ -167,10 +181,14 @@ export function toOpenAi(system: string, msgs: Msg[], vision: boolean): any[] {
 
 async function openai(req: LlmRequest, onText: (s: string) => void, onThinking: (s: string) => void, onToolStart: (id: string, name: string) => void, vision: boolean, native: boolean): Promise<LlmResult> {
   const { provider, model } = req.target
-  const url = endpointUrl(provider.baseUrl, 'openai', 'chat')
+  const url = endpointUrl(provider.baseUrl, 'openai', 'chat', provider.barePath)
+  const credentials = isMadarEndpoint(provider.baseUrl)
+    ? await import('../account').then(({ accountMadarHeaders }) => accountMadarHeaders())
+    : authHeaders('openai', provider.baseUrl, provider.apiKey)
   const headers: Record<string, string> = {
-    ...authHeaders('openai', provider.baseUrl, provider.apiKey),
-    ...opencodeHeaders(provider.opencode, req.sessionId)
+    ...credentials,
+    ...opencodeHeaders(provider.opencode, req.sessionId),
+    ...provider.headers
   }
   const build = (useCompletion: boolean) => {
     const body: any = { model: model.id, messages: toOpenAi(req.system, req.messages, vision), stream: true }
@@ -317,9 +335,9 @@ export function toAnthropic(msgs: Msg[], vision: boolean): any[] {
 
 async function anthropic(req: LlmRequest, onText: (s: string) => void, onThinking: (s: string) => void, onToolStart: (id: string, name: string) => void, vision: boolean, native: boolean): Promise<LlmResult> {
   const { provider, model } = req.target
-  const url = endpointUrl(provider.baseUrl, 'anthropic', 'messages')
+  const url = endpointUrl(provider.baseUrl, 'anthropic', 'messages', provider.barePath)
   const headers: Record<string, string> = { 'anthropic-version': '2023-06-01', ...authHeaders('anthropic', provider.baseUrl, provider.apiKey) }
-  Object.assign(headers, opencodeHeaders(provider.opencode, req.sessionId))
+  Object.assign(headers, opencodeHeaders(provider.opencode, req.sessionId), provider.headers)
   const body: any = { model: model.id, system: anthropicSystemWithCache(req.system), messages: toAnthropic(req.messages, vision), max_tokens: req.maxTokens, stream: true }
   if (native) body.tools = req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }))
 
@@ -338,16 +356,17 @@ async function anthropic(req: LlmRequest, onText: (s: string) => void, onThinkin
   return { content, stop: truncated ? 'max_tokens' : hasCalls ? 'tool_use' : 'end', truncated, usage: st.usage }
 }
 
-export async function fetchModelList(baseUrl: string, apiKey: string, style: ApiStyle): Promise<ModelInfo[]> {
+export async function fetchModelList(baseUrl: string, apiKey: string, style: ApiStyle, extraHeaders?: Record<string, string>, bare = false): Promise<ModelInfo[]> {
   if (isAzureOpenAi(baseUrl))
     throw new Error('Azure OpenAI لا يعرض /models عبر واجهة الاستدلال؛ أضف أسماء النشر (deployment) يدويًا في حقل النموذج.')
-  const u = new URL(endpointUrl(baseUrl, style, 'models'))
+  const u = new URL(endpointUrl(baseUrl, style, 'models', bare))
   if (style === 'anthropic') u.searchParams.set('limit', '100')
   const url = u.toString()
   const headers: Record<string, string> = {
     'user-agent': 'NT-Studio/1.0',
     ...(style === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}),
-    ...authHeaders(style, baseUrl, apiKey)
+    ...authHeaders(style, baseUrl, apiKey),
+    ...extraHeaders
   }
   let res: Response
   try {

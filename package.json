@@ -1,7 +1,7 @@
 {
   "name": "nt-studio",
   "productName": "Pilot",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "بيئة عمل مكتبية عامة لنموذج ذكاء اصطناعي: ملفات وتنفيذ ومتصفح وتحكم كامل بالكمبيوتر",
   "main": "./out/main/index.js",
   "author": "NT",
@@ -55,5 +55,8 @@
     "typescript": "~5.9.0",
     "vite": "^7.1.0",
     "zustand": "^5.0.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

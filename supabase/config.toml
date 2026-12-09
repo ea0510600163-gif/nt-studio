@@ -1,0 +1,19 @@
+project_id = "nt-studio"
+
+[functions.billing-checkout]
+verify_jwt = false
+
+[functions.billing-wallet]
+verify_jwt = false
+
+[functions.gumroad-webhook]
+verify_jwt = false
+
+[functions.license-activate]
+verify_jwt = false
+
+[functions.nt-chat]
+verify_jwt = false
+
+[functions.account-bridge]
+verify_jwt = false

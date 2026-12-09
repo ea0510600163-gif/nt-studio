@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { PGlite } from 'npm:@electric-sql/pglite@0.3.14'
 import { normalizePayment } from '../functions/_shared/billing.ts'
+import { creditRates, creditsFor, supabaseKeys } from '../functions/_shared/util.ts'
 
 const starter = 'JRwNtPP8qpc0xs9_qttjPw=='
 const buyer = '9f9b651e-31e4-4f60-be44-af9edab52d03'
@@ -8,6 +9,40 @@ const other = '596a3bf6-709f-4f8e-9864-0e78307ea0a8'
 const newBuyer = '4b35f916-78d5-4b8b-9e55-115ac9a284bd'
 const email = 'customer@example.test'
 const instant = '2026-12-07T12:00:00.000Z'
+
+Deno.test('credit rates are explicit and free-model requests still charge the minimum unit', () => {
+  Deno.env.delete('INPUT_COST_PER_MTOK')
+  Deno.env.delete('OUTPUT_COST_PER_MTOK')
+  Deno.env.delete('CREDIT_COST_USD')
+  assert.equal(creditRates(), null)
+
+  Deno.env.set('INPUT_COST_PER_MTOK', '0')
+  Deno.env.set('OUTPUT_COST_PER_MTOK', '0')
+  Deno.env.set('CREDIT_COST_USD', '0.001')
+  const freeRates = creditRates()
+  assert.ok(freeRates)
+  assert.equal(creditsFor(1000, 2000, freeRates), 1)
+
+  Deno.env.set('INPUT_COST_PER_MTOK', '0.1')
+  Deno.env.set('OUTPUT_COST_PER_MTOK', '0.5')
+  const conservativeRates = creditRates()
+  assert.ok(conservativeRates)
+  assert.equal(creditsFor(1_000_000, 1_000_000, conservativeRates), 600)
+})
+
+Deno.test('Supabase key dictionaries and legacy key variables are both supported', () => {
+  Deno.env.delete('SUPABASE_ANON_KEY')
+  Deno.env.delete('SUPABASE_SERVICE_ROLE_KEY')
+  Deno.env.set('SUPABASE_PUBLISHABLE_KEYS', '{"default":"publishable-test"}')
+  Deno.env.set('SUPABASE_SECRET_KEYS', '{"default":"secret-test"}')
+  assert.deepEqual(supabaseKeys(), { publishable: 'publishable-test', secret: 'secret-test' })
+
+  Deno.env.delete('SUPABASE_PUBLISHABLE_KEYS')
+  Deno.env.delete('SUPABASE_SECRET_KEYS')
+  Deno.env.set('SUPABASE_ANON_KEY', 'legacy-publishable-test')
+  Deno.env.set('SUPABASE_SERVICE_ROLE_KEY', 'legacy-secret-test')
+  assert.deepEqual(supabaseKeys(), { publishable: 'legacy-publishable-test', secret: 'legacy-secret-test' })
+})
 
 Deno.test('Gumroad sale verification, recurring membership and refunds', () => {
   const subscriber = { id: 'subscription', product_id: starter, purchase_ids: ['receipt'], recurrence: 'monthly', status: 'alive' }
@@ -50,8 +85,10 @@ Deno.test('wallet transaction grants once, reverses receipts and enforces owners
     )
     const base = await Deno.readTextFile(new URL('../migrations/202612070001_subscriptions_core.sql', import.meta.url))
     const migration = await Deno.readTextFile(new URL('../migrations/20261207155741_verified_gumroad_payments.sql', import.meta.url))
+    const overages = await Deno.readTextFile(new URL('../migrations/20261208172716_settle_credit_overages.sql', import.meta.url))
     await db.exec(base.replace('create extension if not exists pgcrypto;', ''))
     await db.exec(migration)
+    await db.exec(overages)
     assert.equal((await db.query('select * from public.get_billing_catalog()')).rows.length, 4)
     assert.ok((await db.query<{ checkout_available: boolean }>('select * from public.get_billing_catalog()')).rows.every((plan) => !plan.checkout_available))
     await db.query('insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now()), ($3,$4,now())', [buyer, email, other, 'other@example.test'])
@@ -118,6 +155,54 @@ Deno.test('wallet transaction grants once, reverses receipts and enforces owners
     assert.equal(purchase.delta, 1000)
     assert.equal(await balance(), 2100)
     assert.equal(await balance(other), 0)
+
+    const overageBuyer = 'e0502d3b-9193-4c8c-9c0d-d7f77e9b3a1a'
+    const limitedBuyer = '790af37b-d150-43b0-9f98-2a6c59789cf3'
+    await db.query('insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now()), ($3,$4,now())',
+      [overageBuyer, 'overage@example.test', limitedBuyer, 'limited@example.test'])
+    await db.query("select set_config('request.jwt.claim.sub',$1,false)", [overageBuyer])
+    await db.exec('set role authenticated')
+    assert.equal((await db.query<{ result: { status: string } }>("select public.claim_welcome_credits(repeat('c',64)) as result")).rows[0].result.status, 'granted')
+    await db.query("select set_config('request.jwt.claim.sub',$1,false)", [limitedBuyer])
+    assert.equal((await db.query<{ result: { status: string } }>("select public.claim_welcome_credits(repeat('d',64)) as result")).rows[0].result.status, 'granted')
+    await db.exec('reset role')
+    const reserve = async (user: string, amount: number, request: string) =>
+      (await db.query<{ result: { ok: boolean; available?: number } }>(
+        'select public.reserve_credits($1,$2,$3) as result', [user, amount, request])).rows[0].result
+    const settle = async (request: string, credits: number) =>
+      (await db.query<{ result: { ok: boolean; charged: number; unpaid: number; balance: number } }>(
+        'select public.settle_credits($1,12,24,$2,$3) as result', [request, credits, 'subq-savant-1.4'])).rows[0].result
+
+    assert.equal((await reserve(overageBuyer, 20, 'settle-overage')).ok, true)
+    const overage = await settle('settle-overage', 40)
+    assert.equal(overage.ok, true)
+    assert.equal(overage.charged, 40)
+    assert.equal(overage.unpaid, 0)
+    assert.equal(overage.balance, 60)
+    assert.equal(await balance(overageBuyer), 60)
+
+    assert.equal((await reserve(limitedBuyer, 80, 'other-request')).available, 20)
+    assert.equal((await reserve(limitedBuyer, 20, 'settle-limited')).available, 0)
+    const limited = await settle('settle-limited', 80)
+    assert.equal(limited.ok, true)
+    assert.equal(limited.charged, 20)
+    assert.equal(limited.unpaid, 60)
+    assert.equal(limited.balance, 80)
+    assert.equal(await balance(limitedBuyer), 80)
+    assert.equal((await db.query<{ reserved: number }>(
+      'select reserved from public.profiles where user_id = $1', [limitedBuyer])).rows[0].reserved, 80)
+    const settledUsage = (await db.query<{ credits_charged: number; unpaid_credits: number; status: string }>(
+      "select credits_charged, unpaid_credits, status from public.usage_events where request_id = 'settle-limited'"))
+      .rows[0]
+    assert.equal(settledUsage.credits_charged, 20)
+    assert.equal(settledUsage.unpaid_credits, 60)
+    assert.equal(settledUsage.status, 'settled')
+    assert.equal((await settle('settle-limited', 80)).charged, 20)
+    assert.equal(await balance(limitedBuyer), 80)
+    assert.equal((await db.query<{ result: { released: number } }>(
+      "select public.release_credits('other-request') as result")).rows[0].result.released, 80)
+    assert.equal((await db.query<{ reserved: number }>(
+      'select reserved from public.profiles where user_id = $1', [limitedBuyer])).rows[0].reserved, 0)
   } finally {
     await db.close()
   }

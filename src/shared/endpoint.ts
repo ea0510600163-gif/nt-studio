@@ -1,3 +1,5 @@
+import { MADAR_ENDPOINT } from './accountService'
+
 export type EndpointStyle = 'openai' | 'anthropic' | 'responses'
 export type EndpointOp = 'chat' | 'messages' | 'responses' | 'models'
 
@@ -25,7 +27,13 @@ export function normalizeBase(baseUrl: string): string {
   }
   u.pathname = path || '/'
   u.hash = ''
+  u.username = ''
+  u.password = ''
   return u.toString().replace(/\/+$/, '')
+}
+
+export function isMadarEndpoint(baseUrl: string): boolean {
+  return normalizeBase(baseUrl) === normalizeBase(MADAR_ENDPOINT)
 }
 
 export function isAzureOpenAi(baseUrl: string): boolean {
@@ -43,9 +51,10 @@ function operationSuffix(op: EndpointOp): string {
   return '/chat/completions'
 }
 
-export function endpointUrl(baseUrl: string, style: EndpointStyle, op: EndpointOp): string {
+export function endpointUrl(baseUrl: string, style: EndpointStyle, op: EndpointOp, bare = false): string {
   const normalized = normalizeBase(baseUrl)
   if (!normalized) return ''
+  if (isMadarEndpoint(normalized)) return normalized
   let u: URL
   try {
     u = new URL(normalized)
@@ -54,8 +63,8 @@ export function endpointUrl(baseUrl: string, style: EndpointStyle, op: EndpointO
   }
   const path = u.pathname === '/' ? '' : u.pathname.replace(/\/+$/, '')
   const suffix = operationSuffix(op)
-  if (!path) u.pathname = `/v1${suffix}`
-  else if (style === 'anthropic' && !VERSION_SEGMENT.test(path)) u.pathname = `${path}/v1${suffix}`
+  if (!path) u.pathname = bare ? suffix : `/v1${suffix}`
+  else if (style === 'anthropic' && !bare && !VERSION_SEGMENT.test(path)) u.pathname = `${path}/v1${suffix}`
   else u.pathname = `${path}${suffix}`
   if (isAzureOpenAi(normalized) && op !== 'models' && !u.searchParams.has('api-version')) u.searchParams.set('api-version', AZURE_API_VERSION)
   return u.toString()
@@ -66,6 +75,17 @@ export function authHeaders(style: EndpointStyle, baseUrl: string, apiKey: strin
   if (isAzureOpenAi(baseUrl)) return { 'api-key': apiKey }
   if (style === 'anthropic') return { 'x-api-key': apiKey, authorization: `Bearer ${apiKey}` }
   return { authorization: `Bearer ${apiKey}` }
+}
+
+export function resolveHeaderTemplates(headers: Record<string, string> | undefined, apiKey: string): Record<string, string> {
+  if (!headers) return {}
+  const out: Record<string, string> = {}
+  for (const [name, value] of Object.entries(headers)) {
+    const key = name.trim()
+    if (!key || typeof value !== 'string') continue
+    out[key] = value.replace(/\{apiKey\}/g, apiKey)
+  }
+  return out
 }
 
 export function operationForStyle(style: EndpointStyle): EndpointOp {

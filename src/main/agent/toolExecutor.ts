@@ -4,8 +4,8 @@ import { toolValidationError } from '../tools/types'
 import type { Tool, ToolContext, ToolResult } from '../tools/types'
 import { abortable, errMsg, isAbort } from '../util/index'
 
-const BROWSER_TOOLS = new Set(['computer', 'desktop_app', 'progress', 'browser_screenshot', 'browser_snapshot', 'browser_click', 'browser_type', 'browser_press', 'browser_scroll', 'browser_wait', 'browser_console', 'browser_resize', 'browser_eval', 'browser_audit', 'preview_open', 'preview_reload', 'preview_close', 'visual_check', 'web_open', 'browser_nav', 'browser_upload'])
-const NO_TIMEOUT_TOOLS = new Set(['run_command', 'read_process_output', 'send_process_input', 'stop_process', 'list_processes', 'spawn_agent'])
+const BROWSER_TOOLS = new Set(['computer', 'progress', 'browser_screenshot', 'browser_snapshot', 'browser_click', 'browser_type', 'browser_press', 'browser_scroll', 'browser_wait', 'browser_console', 'browser_resize', 'browser_eval', 'browser_audit', 'preview_open', 'preview_reload', 'preview_close', 'visual_check', 'web_open', 'browser_nav', 'browser_upload'])
+const NO_TIMEOUT_TOOLS = new Set(['run_command', 'read_process_output', 'send_process_input', 'stop_process', 'list_processes', 'spawn_agent', 'ask_user', 'publish_site'])
 
 function waitedTimeoutMs(waitMs: number): number {
   return Math.min(Math.max(waitMs, 5_000), 300_000) + 45_000
@@ -13,7 +13,10 @@ function waitedTimeoutMs(waitMs: number): number {
 
 function toolTimeoutMs(name: string, input: Record<string, unknown>): number {
   if (NO_TIMEOUT_TOOLS.has(name)) return 0
-  if (name === 'computer' || name === 'desktop_app') return 180_000
+  if (name === 'computer') {
+    const steps = Array.isArray(input.steps) ? input.steps.length : 0
+    return input.action === 'batch' ? Math.min(600_000, 180_000 + steps * 8_000) : 180_000
+  }
   if (name === 'preview_open') return waitedTimeoutMs((Number(input.wait_sec) || 60) * 1000)
   if (name === 'browser_wait') return waitedTimeoutMs(Number(input.ms) || Number(input.timeout_ms) || 8_000)
   if (BROWSER_TOOLS.has(name)) return 60_000

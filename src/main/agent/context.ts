@@ -12,7 +12,7 @@ export function estimateTokens(system: string, msgs: Msg[], toolsChars = 0): num
   for (const m of msgs)
     for (const b of m.content) {
       if (b.type === 'text') chars += b.text.length
-      else if (b.type === 'thinking') {}
+      else if (b.type === 'thinking') chars += b.text.length
       else if (b.type === 'tool_use') chars += b.name.length + JSON.stringify(b.input ?? {}).length
       else if (b.type === 'tool_result') {
         chars += b.content.length
@@ -86,12 +86,20 @@ export function dropStaleImages(msgs: Msg[]): boolean {
   let kept = 0
   let changed = false
   for (let i = msgs.length - 1; i >= 0; i--) {
-    for (const b of msgs[i].content) {
+    const content = msgs[i].content
+    for (let j = content.length - 1; j >= 0; j--) {
+      const b = content[j]
       if (b.type === 'tool_result' && b.images?.length) {
         if (kept < 2) kept++
         else {
           b.images = undefined
           b.content += '\n[لقطة قديمة حُذفت]'
+          changed = true
+        }
+      } else if (b.type === 'image') {
+        if (kept < 2) kept++
+        else {
+          content[j] = { type: 'text', text: '[لقطة قديمة حُذفت من السياق]' }
           changed = true
         }
       }

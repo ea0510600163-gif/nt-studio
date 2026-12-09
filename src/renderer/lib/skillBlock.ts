@@ -5,10 +5,10 @@ export interface SkillBlock {
   rest: string
 }
 
-const BLOCK_PATTERN = /^\[المهارة المفعّلة: (.+?) \((.+?)\)\]\n([\s\S]*?)\n\[\/المهارة\](?:\n\n|$)/
+const BLOCK_PATTERN = /^\[(?:المهارة المفعّلة|Active skill): (.+?) \((.+?)\)\]\n([\s\S]*?)\n\[\/(?:المهارة|Active skill)\](?:\n\n|$)/
 
-export function formatSkillBlock(label: string, id: string, content: string): string {
-  return `[المهارة المفعّلة: ${label} (${id})]\n${content}\n[/المهارة]`
+export function formatSkillBlock(label: string, id: string, content: string, lang: 'ar' | 'en' = 'ar'): string {
+  return lang === 'en' ? `[Active skill: ${label} (${id})]\n${content}\n[/Active skill]` : `[المهارة المفعّلة: ${label} (${id})]\n${content}\n[/المهارة]`
 }
 
 export function splitSkillBlock(text: string): SkillBlock | null {

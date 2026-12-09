@@ -17,15 +17,18 @@ import {
 
 const KEY = 'agentLongTerm'
 let cache: LongTermStore | null = null
+let loadFailed = false
 
 function load(): LongTermStore {
   if (!cache) {
     let raw: unknown
     try {
       raw = db().get<unknown>('kv', KEY)
+      loadFailed = false
     } catch (e) {
       log.warn('تعذّرت قراءة الذاكرة الدائمة', errMsg(e))
-      raw = null
+      loadFailed = true
+      return normalizeStore(null)
     }
     cache = normalizeStore(raw)
   }
@@ -33,6 +36,10 @@ function load(): LongTermStore {
 }
 
 function persist(): void {
+  if (loadFailed) {
+    log.warn('لم تُحفظ الذاكرة الدائمة: آخر قراءة لها فشلت، فالكتابة فوقها قد تمحوها')
+    return
+  }
   try {
     db().put('kv', KEY, load())
   } catch (e) {

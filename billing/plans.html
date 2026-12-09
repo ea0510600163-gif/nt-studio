@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://odtsddwvillhlzrvsvqt.supabase.co; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
-    <meta name="description" content="قارن باقات مدار واختر رصيد النموذج المدمج الذي يناسب استخدامك.">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="باقات مدار الشهرية: رصيد واضح لكل باقة، دفع آمن عبر Gumroad، وتجديد تديره من إيصالك.">
     <meta name="theme-color" content="#0d0e10">
     <link rel="canonical" href="https://ea0510600163-gif.github.io/nt-studio-billing/plans.html">
     <meta property="og:type" content="website">
@@ -13,28 +14,29 @@
     <meta property="og:image" content="https://ea0510600163-gif.github.io/nt-studio-billing/assets/madar-cover.jpg">
     <link rel="icon" href="./assets/icon.png">
     <title>باقات مدار — Pilot</title>
-    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./styles.css?v=2">
   </head>
   <body>
     <header class="bar wrap">
       <a class="brand" href="./" aria-label="Pilot"><img class="mark" src="./assets/icon.png" width="32" height="32" alt="">Pilot</a>
       <nav aria-label="التنقل الرئيسي" data-copy-aria="nav">
-        <a href="./" data-copy="navHome" data-local-link>الرئيسية</a>
+        <a href="./" data-copy="navHome">الرئيسية</a>
         <a href="#plans" data-copy="navPlans">الباقات</a>
         <a href="#questions" data-copy="navHelp">الأسئلة الشائعة</a>
+        <a href="./download.html" data-copy="navDownload" data-local-link>التحميل</a>
       </nav>
       <a class="button secondary nav-account" href="./sign-in.html" data-copy="navAccount" data-local-link>تسجيل الدخول</a>
       <button class="language" id="language" type="button" aria-label="English" lang="en">EN</button>
     </header>
     <main class="wrap">
       <section class="hero">
-        <div class="hero-copy">
-          <p class="model">مدار</p>
+        <div class="hero-copy reveal">
+          <p class="model" data-copy="reviewLabel">مراجعة الاشتراك</p>
           <h1 data-copy="headline">قوة النموذج المدمج، برصيد يناسب عملك.</h1>
           <p class="lede" data-copy="intro">شغّل محادثاتك ومشاريعك باستخدام نموذج مدار. اختر رصيدك الشهري، وتابع استخدامه من داخل التطبيق.</p>
           <a class="button primary" href="#plans" data-copy="compare">قارن الباقات</a>
         </div>
-        <div class="wallet" id="preview-wallet" hidden aria-hidden="true">
+        <div class="wallet reveal" id="preview-wallet" hidden aria-hidden="true">
           <div class="wallet-header"><span class="mark">P</span><span>مدار</span></div>
           <div class="wallet-body">
             <span class="wallet-label" data-copy="wallet">رصيد الباقة</span>
@@ -46,17 +48,22 @@
         </div>
       </section>
       <section id="plans" class="plans" aria-labelledby="plans-title">
-        <header class="section-head">
+        <header class="section-head reveal">
           <h2 id="plans-title" data-copy="plansTitle">اختر رصيدك الشهري</h2>
           <p data-copy="plansIntro">تظهر العملة والإجمالي النهائي في Gumroad قبل تأكيد الاشتراك.</p>
         </header>
         <div class="plan-grid" id="catalog" aria-busy="true"></div>
         <p id="status" class="status" role="status" aria-live="polite">جارٍ تحميل الباقات…</p>
         <button class="button secondary" id="retry" type="button" data-copy="retry" hidden>إعادة المحاولة</button>
-        <noscript><p>يتطلب عرض الباقات وتحديث حالة الشراء تشغيل JavaScript. JavaScript is required to load plans.</p></noscript>
         <div class="checkout-note">
           <span class="marker" aria-hidden="true"></span>
           <p data-copy="checkoutNote">الدفع عبر Gumroad. يُضاف رصيد الباقة إلى حسابك بعد تأكيد الدفعة، وتدير التجديد من رابط الاشتراك في الإيصال.</p>
+        </div>
+        <div class="trust-chips reveal">
+          <span data-copy="trust1">دفع آمن عبر Gumroad</span>
+          <span data-copy="trust2">تجديد شهري — أوقفه متى شئت من إيصالك</span>
+          <span data-copy="trust3">يُضاف الرصيد بعد تأكيد الدفعة</span>
+          <span data-copy="trust4">الضرائب تظهر قبل تأكيد الدفع</span>
         </div>
         <dialog class="checkout-dialog" id="review" aria-labelledby="review-title">
           <div class="review-contents">
@@ -78,7 +85,7 @@
           </div>
         </dialog>
       </section>
-      <section id="questions" class="questions" aria-labelledby="questions-title">
+      <section id="questions" class="questions reveal" aria-labelledby="questions-title">
         <h2 id="questions-title" data-copy="navHelp">الأسئلة الشائعة</h2>
         <div class="question-list">
           <details>
@@ -100,7 +107,12 @@
         </div>
       </section>
     </main>
-    <footer class="footer wrap"><span>Pilot</span><a href="https://eyamy.gumroad.com" rel="noreferrer" data-copy="store">متجر Gumroad</a></footer>
-    <script type="module" src="./app.js"></script>
+    <footer class="footer wrap">
+      <span>Pilot</span>
+      <a href="./" data-copy="navHome">الرئيسية</a>
+      <a href="./download.html" data-copy="navDownload" data-local-link>التحميل</a>
+      <a href="https://eyamy.gumroad.com" rel="noreferrer" data-copy="store">متجر Gumroad</a>
+    </footer>
+    <script type="module" src="./app.js?v=2"></script>
   </body>
 </html>

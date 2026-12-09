@@ -1,94 +1,125 @@
-import { CreditCard, ExternalLink, Gift, Wallet } from 'lucide-react'
-import { useLang } from '@/lib/i18n'
-import { SUBSCRIPTION_URL } from '@/lib/links'
+import { useEffect, useState } from 'react'
+import { ExternalLink, KeyRound, LoaderCircle, RefreshCw, Wallet } from 'lucide-react'
+import type { AccountState, AccountWallet, AccountWalletEvent } from '@shared/ipc'
+import { useLang, L } from '@/lib/i18n'
 import { SectionCard } from '@/components/settingsShared'
-
-const PLANS = [
-  { id: 'starter', name: 'Starter', price: '2.99', credits: '1,000', featured: false },
-  { id: 'plus', name: 'Plus', price: '5.99', credits: '2,500', featured: true },
-  { id: 'pro', name: 'Pro', price: '9.99', credits: '5,500', featured: false }
-] as const
 
 export default function SubscriptionTab() {
   const { lang } = useLang()
-  const ar = lang === 'ar'
-  const openSite = (hash = '') => window.open(`${SUBSCRIPTION_URL}${hash}`, '_blank', 'noopener')
-
+  const [account, setAccount] = useState<AccountState | null>(null)
+  const [wallet, setWallet] = useState<AccountWallet | null>(null)
+  const [error, setError] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [licenseKey, setLicenseKey] = useState('')
+  const [licenseBusy, setLicenseBusy] = useState(false)
+  const [licenseNotice, setLicenseNotice] = useState('')
+  const [licenseFailure, setLicenseFailure] = useState(false)
+  const planLabel = (id: string): string =>
+    id === 'free' ? L(lang, 'مجاني', 'Free') : ({ starter: 'Starter', plus: 'Plus', pro: 'Pro' } as Record<string, string>)[id] ?? id
+  const statusLabels: Record<string, string> = {
+    none: L(lang, 'لا يوجد اشتراك مدفوع', 'No paid subscription'),
+    active: L(lang, 'نشط', 'Active'),
+    cancelled: L(lang, 'ملغي — يبقى حتى نهاية الفترة', 'Cancelled — active until period end'),
+    past_due: L(lang, 'الدفع متأخر', 'Payment due'),
+    ended: L(lang, 'منتهٍ', 'Ended'),
+    refunded: L(lang, 'مسترد', 'Refunded'),
+    disputed: L(lang, 'قيد النزاع', 'Disputed')
+  }
+  const refresh = async () => {
+    setBusy(true)
+    setError(false)
+    try {
+      const current = await window.nt.account.state()
+      setAccount(current)
+      setWallet(current.authenticated ? await window.nt.account.wallet() : null)
+      if (current.error) setError(true)
+    } catch {
+      setWallet(null)
+      setError(true)
+    } finally { setBusy(false) }
+  }
+  useEffect(() => {
+    void refresh()
+    const offAccount = window.nt.on<AccountState>('account:changed', () => { void refresh() })
+    const offWallet = window.nt.on<AccountWalletEvent>('account:wallet-changed', (event) => {
+      setWallet(event.wallet)
+      setError(!!event.error)
+      setBusy(false)
+    })
+    window.addEventListener('focus', refresh)
+    return () => { offAccount(); offWallet(); window.removeEventListener('focus', refresh) }
+  }, [])
+  const signOut = async () => {
+    setBusy(true)
+    try { await window.nt.account.signOut() } catch { setError(true) } finally { setBusy(false) }
+  }
+  const activateLicense = async () => {
+    const key = licenseKey.trim()
+    if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) return
+    setLicenseBusy(true)
+    setLicenseNotice('')
+    setLicenseFailure(false)
+    try {
+      const result = await window.nt.account.activateLicense(key)
+      setLicenseKey('')
+      setLicenseNotice(result.status === 'stale'
+        ? L(lang, 'تم التحقق؛ الدفعة كانت مسجلة مسبقًا.', 'Verified; this payment was already recorded.')
+        : L(lang, `تم تفعيل الدفعة وإضافة ${result.delta ?? 0} كريدت.`, `Payment activated; ${result.delta ?? 0} credits added.`))
+      await refresh()
+    } catch (e) {
+      const code = e instanceof Error ? e.message : ''
+      const message = code.includes('license_not_matched')
+        ? L(lang, 'المفتاح غير صحيح أو لا يطابق بريد الحساب الحالي.', 'The key is invalid or does not match this account email.')
+        : code.includes('license_not_eligible')
+          ? L(lang, 'هذه الدفعة غير مؤهلة للتفعيل.', 'This payment is not eligible for activation.')
+          : code.includes('billing_unavailable')
+            ? L(lang, 'خدمة الدفع غير مهيأة حاليًا.', 'Billing is not configured yet.')
+            : L(lang, 'تعذّر التفعيل؛ تحقق من المفتاح والاتصال.', 'Activation failed; check the key and connection.')
+      setLicenseFailure(true)
+      setLicenseNotice(message)
+    } finally { setLicenseBusy(false) }
+  }
   return (
     <div className="set-stack">
-      <SectionCard
-        icon={Wallet}
-        title={ar ? 'الاشتراك والرصيد' : 'Subscription & credits'}
-        desc={ar ? 'باقتك الحالية ورصيد الكريدت الخاص بحسابك.' : 'Your current plan and your account credit balance.'}
-      >
-        <div className="sub-current">
+      <SectionCard icon={Wallet} title={L(lang, 'الحساب والاشتراك', 'Account and subscription')} desc={account?.email ?? L(lang, 'تعذّر قراءة الحساب', 'Account unavailable')}>
+        {wallet && <div className="sub-current"><div>
+          <span className="sub-kicker">{L(lang, 'الباقة', 'Plan')}</span>
+          <strong className="sub-current-plan">{planLabel(wallet.plan_id)}</strong>
+          {wallet.lifetime_access && <span className="badge" data-tone="jade">{L(lang, 'دائم — مالك البرنامج', 'Lifetime — program owner')}</span>}
+          <p className="set-hint">{L(lang, 'حالة الاشتراك:', 'Subscription status:')} {statusLabels[wallet.subscription_status] ?? wallet.subscription_status}</p>
+          <p className="set-hint">{L(lang, 'الرصيد المتاح:', 'Available credits:')} <strong dir="ltr">{wallet.lifetime_access ? '∞' : wallet.available.toLocaleString()}</strong></p>
+          {wallet.reserved > 0 && <p className="set-hint">{L(lang, 'منه محجوز حاليًا:', 'Currently reserved:')} <strong dir="ltr">{wallet.reserved.toLocaleString()}</strong></p>}
+          {wallet.current_period_end && <p className="set-hint">{L(lang, 'الاشتراك الحالي حتى:', 'Current period ends:')} <strong dir="ltr">{new Intl.DateTimeFormat(lang === 'ar' ? 'ar' : 'en', { dateStyle: 'medium' }).format(new Date(wallet.current_period_end))}</strong></p>}
+        </div></div>}
+        {error && <p role="alert" className="set-hint">{L(lang, 'تعذّر تحديث بيانات الاشتراك؛ أخفينا الرصيد حتى لا نعرض قيمة قديمة على أنها مؤكدة.', 'Subscription details could not be refreshed; the balance is hidden so an old value is not shown as current.')}</p>}
+        {(!wallet || wallet.plan_id === 'free') && <div className="sub-starter">
           <div>
-            <span className="sub-kicker">{ar ? 'الباقة الحالية' : 'Current plan'}</span>
-            <strong className="sub-current-plan">{ar ? 'المجانية' : 'Free'}</strong>
-            <p className="set-hint">{ar ? 'كل حساب جديد يحصل على 100 كريدت مجانية مرة واحدة.' : 'Every new account gets 100 free credits once.'}</p>
+            <strong>{L(lang, 'Starter · 1,000 كريدت', 'Starter · 1,000 credits')}</strong>
+            <p className="set-hint">{L(lang, '2.99 دولار شهريًا، مع إضافة الرصيد بعد تأكيد كل دفعة.', '$2.99 per month, with credits added after each confirmed payment.')}</p>
           </div>
-          <button className="btn btn-brass" onClick={() => openSite()}>
-            {ar ? 'إدارة الاشتراك' : 'Manage subscription'} <ExternalLink size={14} />
+          <button className="btn btn-brass" disabled={busy} onClick={() => { setBusy(true); void window.nt.account.openCheckout('starter').catch(() => setError(true)).finally(() => setBusy(false)) }}>
+            <ExternalLink size={14} /> {L(lang, 'اختيار Starter', 'Choose Starter')}
           </button>
-        </div>
-      </SectionCard>
-
-      <SectionCard
-        icon={CreditCard}
-        title={ar ? 'الباقات' : 'Plans'}
-        desc={ar ? 'اختر الباقة المناسبة وتنتقل مباشرة لصفحة الدفع.' : 'Pick the plan that fits and go straight to checkout.'}
-        action={<span className="badge">{ar ? 'شهري' : 'Monthly'}</span>}
-      >
-        <div className="sub-plans">
-          {PLANS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={p.featured ? 'sub-plan is-featured' : 'sub-plan'}
-              onClick={() => openSite('#plans')}
-            >
-              <span className="sub-plan-name">{p.name}</span>
-              <span className="sub-plan-price">{p.price}<small>$</small></span>
-              <span className="sub-plan-credits">{p.credits} {ar ? 'كريدت / شهر' : 'credits / mo'}</span>
-              <span className="sub-plan-cta">{ar ? 'اشترك' : 'Subscribe'}</span>
+        </div>}
+        {account?.authenticated && <div className="set-stack mt-4">
+          <div>
+            <label className="set-label" htmlFor="license-key">{L(lang, 'تفعيل شراء Gumroad', 'Activate a Gumroad purchase')}</label>
+            <p className="set-hint">{L(lang, 'أدخل مفتاح الترخيص الظاهر في إيصال الشراء. يجب أن يطابق البريد المسجل في حسابك.', 'Enter the license key from your receipt. Its purchase email must match your account email.')}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input id="license-key" dir="ltr" autoComplete="off" className="field mono min-w-0 flex-1" value={licenseKey} maxLength={64} onChange={(e) => setLicenseKey(e.target.value)} placeholder={L(lang, 'مفتاح الترخيص', 'License key')} />
+            <button className="btn btn-brass" disabled={licenseBusy || !/^[A-Za-z0-9-]{8,64}$/.test(licenseKey.trim())} onClick={() => void activateLicense()}>
+              {licenseBusy ? <LoaderCircle size={14} className="spin" /> : <KeyRound size={14} />}
+              {L(lang, 'تفعيل', 'Activate')}
             </button>
-          ))}
+          </div>
+          {licenseNotice && <p role={licenseFailure ? 'alert' : 'status'} className={`set-hint ${licenseFailure ? 'text-coral' : 'text-jade'}`}>{licenseNotice}</p>}
+        </div>}
+        <div className="flex flex-wrap gap-2 mt-4">
+          <button className="btn btn-brass" disabled={busy} onClick={() => void refresh()}><RefreshCw size={14} className={busy ? 'spin' : undefined} /> {L(lang, 'تحديث', 'Refresh')}</button>
+          <button className="btn" disabled={busy} onClick={() => { setBusy(true); void window.nt.account.openCheckout(null).catch(() => setError(true)).finally(() => setBusy(false)) }}><ExternalLink size={14} /> {L(lang, 'عرض الباقات', 'View plans')}</button>
+          <button className="btn" disabled={busy} onClick={() => void signOut()}>{L(lang, 'تسجيل الخروج', 'Sign out')}</button>
         </div>
-        <p className="set-hint">
-          {ar
-            ? 'الدفع آمن عبر Gumroad. يُضاف الرصيد إلى حسابك تلقائياً بعد إتمام الدفع.'
-            : 'Secure checkout via Gumroad. Credits are added to your account automatically after payment.'}
-        </p>
-      </SectionCard>
-
-      <SectionCard
-        icon={Gift}
-        title={ar ? 'كيف يعمل الرصيد؟' : 'How credits work'}
-        desc={ar ? 'تدفع مقابل استخدامك الفعلي فقط.' : 'You only pay for what you actually use.'}
-      >
-        <ul className="sub-steps">
-          <li>
-            <span className="sub-step-num">01</span>
-            <div>
-              <strong>{ar ? 'اشترك' : 'Subscribe'}</strong>
-              <p>{ar ? 'يُضاف رصيد الباقة إلى حسابك بعد الدفع.' : 'Your plan credits are added after payment.'}</p>
-            </div>
-          </li>
-          <li>
-            <span className="sub-step-num">02</span>
-            <div>
-              <strong>{ar ? 'استخدم النموذج' : 'Use the model'}</strong>
-              <p>{ar ? 'يُخصم من رصيدك حسب التوكنات الفعلية لكل طلب.' : 'Credits are deducted from the actual tokens per request.'}</p>
-            </div>
-          </li>
-          <li>
-            <span className="sub-step-num">03</span>
-            <div>
-              <strong>{ar ? 'احتفظ بالمتبقي' : 'Keep the rest'}</strong>
-              <p>{ar ? 'الرصيد غير المستخدم يبقى لك حتى بعد إلغاء الاشتراك.' : 'Unused credits stay yours even after cancelling.'}</p>
-            </div>
-          </li>
-        </ul>
       </SectionCard>
     </div>
   )

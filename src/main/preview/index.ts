@@ -60,6 +60,7 @@ class PreviewManager {
   private logs: ConsoleEntry[] = []
   private net: string[] = []
   private lastActivity = 0
+  private netHookedSessions = new WeakSet<Electron.Session>()
   private ownerSessionId: string | null = null
   state: PreviewState = { url: '', title: '', loading: false, device: 'desktop', open: false, errors: 0, boundsEpoch: 0 }
 
@@ -374,14 +375,19 @@ class PreviewManager {
       log.warn('انهارت عملية المعاينة', d.reason)
     })
     const ses = wc.session
-    ses.webRequest.onCompleted((d) => {
-      this.touch()
-      if (d.webContentsId === wc.id && d.statusCode >= 400) this.pushNet(`${d.statusCode} ${d.method} ${d.url}`)
-    })
-    ses.webRequest.onErrorOccurred((d) => {
-      this.touch()
-      if (d.webContentsId === wc.id && d.error !== 'net::ERR_ABORTED') this.pushNet(`${d.error} ${d.method} ${d.url}`)
-    })
+    if (!this.netHookedSessions.has(ses)) {
+      this.netHookedSessions.add(ses)
+      ses.webRequest.onCompleted((d) => {
+        this.touch()
+        const current = this.activeWc()
+        if (current && !current.isDestroyed() && d.webContentsId === current.id && d.statusCode >= 400) this.pushNet(`${d.statusCode} ${d.method} ${d.url}`)
+      })
+      ses.webRequest.onErrorOccurred((d) => {
+        this.touch()
+        const current = this.activeWc()
+        if (current && !current.isDestroyed() && d.webContentsId === current.id && d.error !== 'net::ERR_ABORTED') this.pushNet(`${d.error} ${d.method} ${d.url}`)
+      })
+    }
     hardenPreviewLogins(wc)
     this.view = v
     this.layout()
@@ -538,11 +544,15 @@ class PreviewManager {
       try { loading = wc.isLoading() } catch { return }
       const quiet = Date.now() - this.lastActivity >= SETTLE_QUIET_MS
       if (quiet && !loading) {
-        const drawn = await wc.executeJavaScript(
-          'new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))',
-          true
-        ).catch(() => false)
+        const remaining = Math.max(end - Date.now(), 0)
+        const drawn = await Promise.race([
+          wc
+            .executeJavaScript('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))', true)
+            .catch(() => false),
+          sleep(remaining).then(() => false)
+        ]).catch(() => false)
         if (drawn) return
+        if (Date.now() >= end) return
       }
       await sleep(40, signal).catch(() => undefined)
     }

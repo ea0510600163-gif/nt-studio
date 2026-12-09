@@ -2,7 +2,7 @@ import { Bot, Boxes, CreditCard, Gauge, Settings2, Sparkles, X, type LucideIcon 
 import { useState } from 'react'
 import type { Lang } from '@shared/types'
 import { useStore, type SettingsTab } from '@/lib/store'
-import { useLang } from '@/lib/i18n'
+import { L, useLang } from '@/lib/i18n'
 import ProviderForm from '@/components/ProviderForm'
 import Modal from './Modal'
 import ProvidersTab from './settings/ProvidersTab'
@@ -77,26 +77,23 @@ export default function SettingsModal() {
   if (!settings) return null
 
   if (editing) {
+    const provider = providers.find((p) => p.id === editing)
     return (
-      <Modal title={editing === 'new' ? (lang === 'ar' ? 'مزود جديد' : 'New provider') : (lang === 'ar' ? 'تعديل المزود' : 'Edit provider')} onClose={() => setEditing(null)} size="md">
-        <ProviderForm initial={providers.find((p) => p.id === editing)} onDone={() => setEditing(null)} onCancel={() => setEditing(null)} />
+      <Modal key={editing} title={provider?.name ?? L(lang, 'إضافة مزوّد', 'Add provider')} size={provider ? 'sm' : 'lg'} onClose={() => setEditing(null)}>
+        <ProviderForm initial={provider} onDone={() => setEditing(null)} onCancel={() => setEditing(null)} />
       </Modal>
     )
   }
 
-  const activeIndex = Math.max(0, SETTINGS_TABS.findIndex((t) => t.id === settingsTab))
-  const active = SETTINGS_TABS[activeIndex]
+  const active = SETTINGS_TABS.find((t) => t.id === settingsTab) ?? SETTINGS_TABS[0]
 
   return (
-    <Modal title={lang === 'ar' ? 'مركز الإعدادات والتخصيص الهندسي' : 'Settings & engineering customization center'} onClose={() => setOverlay(null)} size="lg" bare>
+    <Modal key="settings" title={L(lang, 'الإعدادات', 'Settings')} onClose={() => setOverlay(null)} size="lg" bare>
       <div className="set-shell">
         <aside className="set-rail">
           <div className="set-brand">
             <span className="set-emblem"><Settings2 size={19} /></span>
-            <div>
-              <h2 className="set-brand-title">{lang === 'ar' ? 'مركز الإعدادات' : 'Settings center'}</h2>
-              <p className="set-brand-sub">{lang === 'ar' ? 'تخصيص المحرّك والوكلاء' : 'Engine & agent customization'}</p>
-            </div>
+            <h2 className="set-brand-title">{L(lang, 'الإعدادات', 'Settings')}</h2>
           </div>
 
           <nav className="set-nav" role="tablist" aria-orientation="vertical" aria-label={lang === 'ar' ? 'أقسام الإعدادات' : 'Settings sections'}>
@@ -127,7 +124,6 @@ export default function SettingsModal() {
         <div className="set-main">
           <header className="set-main-head">
             <div>
-              <p className="set-eyebrow"><span dir="ltr">{`0${activeIndex + 1} / 0${SETTINGS_TABS.length}`}</span></p>
               <h3 className="set-main-title">{active.label[lang]}</h3>
               <p className="set-main-desc">{active.desc[lang]}</p>
             </div>

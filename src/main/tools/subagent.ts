@@ -89,10 +89,9 @@ function shortArg(input: any): string {
 export const subagentTools: Tool[] = [
   {
     name: 'spawn_agent',
-    parallel: true,
     phase: 'acting',
     description:
-      'Spawn an autonomous specialized sub-agent ("explore" for fast deep codebase/system/web investigation, or "execute" for focused implementation, commands, and verification). Multiple spawn_agent calls in a single turn run in parallel.',
+      'Spawn an autonomous specialized sub-agent ("explore" for fast deep codebase/system/web investigation, or "execute" for focused implementation, commands, and verification). Calls run one at a time so sub-agents never write the same files concurrently.',
     schema: schema(
       {
         agent: {

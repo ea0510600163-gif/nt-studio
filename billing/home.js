@@ -1,4 +1,13 @@
-import { siteLanguage } from './site-language.js'
+import { siteLanguage } from './site-language.js?v=2'
+import './effects.js?v=2'
+
+const query = new URLSearchParams(location.search)
+if (query.has('code') || query.has('error') || query.has('error_code')) {
+  const signIn = new URL('./sign-in.html', location.href)
+  signIn.search = location.search
+  signIn.hash = location.hash
+  location.replace(signIn.href)
+}
 
 const fragment = new URLSearchParams(location.hash.slice(1))
 if (location.hash === '#plans' || fragment.has('ticket')) {
@@ -9,29 +18,32 @@ if (location.hash === '#plans' || fragment.has('ticket')) {
 }
 
 siteLanguage({
-  title: ['Pilot — بيئة عمل بالذكاء الاصطناعي على Windows', 'Pilot — AI workspace for Windows'],
+  title: ['Pilot — مساحة عمل الذكاء الاصطناعي على Windows', 'Pilot — AI Workspace for Windows'],
   nav: ['التنقل الرئيسي', 'Main navigation'],
   features: ['الإمكانات', 'Features'],
   plans: ['الباقات', 'Plans'],
   signIn: ['تسجيل الدخول', 'Sign in'],
-  platform: ['بيئة عمل للذكاء الاصطناعي على Windows', 'AI workspace for Windows'],
-  headline: ['من أول فكرة إلى آخر فحص.', 'From first idea to final check.'],
-  intro: ['افتح مشروعك، صف ما تريد بناءه، وتابع تعديل الملفات وتشغيل الأوامر ومعاينة النتيجة في مساحة عمل واحدة.', 'Open a project, describe what you want to build, and follow file edits, commands, and previews in one workspace.'],
+  platform: ['مساحة عمل ذكاء اصطناعي لسطح مكتب Windows', 'An AI workspace for your Windows desktop'],
+  headline: ['ذكاء اصطناعي لا يكتفي بالاقتراح — ينفّذ على جهازك', 'AI that does more than suggest — it gets things done on your PC'],
+  intro: ['قل ما تريد بناؤه، ودع Pilot يقرؤه وينفّذه: يكتب الملفات ويعدّلها، يشغّل الأوامر والاختبارات، ويفتح المعاينة حيًّا أمامك. نموذج مدار المدمج جاهز للعمل فورًا، أو صل مزوّدي النماذج الذين تفضّلهم بمفاتيحك الخاصة.', 'Describe what you want to build — and let Pilot read, write, run and preview it live in one Windows workspace. Madar works out of the box, or bring your own model providers with your own keys.'],
   downloadPage: ['التحميل', 'Download'],
-  download: ['تحميل لنظام Windows', 'Download for Windows'],
-  example: ['مثال على سير العمل', 'Example workflow'],
-  prompt: ['افحص المشروع، شغّل الاختبارات، ثم افتح المعاينة.', 'Inspect the project, run the tests, and open the preview.'],
-  step1: ['قراءة ملفات المشروع', 'Read project files'],
-  step2: ['تشغيل الاختبارات وعرض النتيجة', 'Run tests and show the outcome'],
-  step3: ['فتح المعاينة في الاستوديو', 'Open the preview inside Studio'],
-  featureTitle: ['أدواتك الأساسية في متناولك', 'Your essential tools in one place'],
-  coding: ['تطوير المشروع', 'Build your project'],
-  codingBody: ['راجع الملفات والتغييرات، وشغّل المشروع والاختبارات من الطرفية.', 'Review files and diffs, then run your project and tests from the terminal.'],
-  control: ['معاينة وتحكّم', 'Preview and control'],
-  controlBody: ['شاهد النتيجة فورًا، وراقب عمل المساعد على سطح المكتب وتدخّل عند الحاجة.', 'Preview results while the assistant works on your desktop, and step in whenever you need to.'],
-  providers: ['مرونة في اختيار النموذج', 'Pick your model'],
-  providersBody: ['اختر مدار عند توفره، أو أضف مزوّد النموذج الذي تستخدمه بمفتاحك.', 'Choose Madar when it becomes available, or connect your preferred provider with your own key.'],
-  builtIn: ['مدار · النموذج المدمج', 'Madar · built-in model'],
-  welcomeTitle: ['ابدأ بـ100 كريدت ترحيبية', 'Start with 100 welcome credits'],
-  welcomeBody: ['عرض الإطلاق للحسابات الجديدة المؤهلة بعد التحقق. تابع حالة الاشتراكات في صفحة الباقات.', 'A launch offer for eligible, verified new accounts. Check the plans page for subscription availability.']
+  download: ['حمّل Pilot مجانًا', 'Download Pilot free'],
+  featureTitle: ['كل ما تحتاجه… في نافذة واحدة', 'Everything you need — in one window'],
+  coding: ['مشروعك كاملًا تحت السيطرة', 'Your full project, under control'],
+  codingBody: ['تصفّح الملفات، راجع الفروقات قبل تطبيقها، وشغّل البناء والاختبارات من طرفية مدمجة — بلا تنقّل بين النوافذ.', 'Browse files, review diffs before they apply, and run builds and tests from the built-in terminal — no window-hopping.'],
+  control: ['معاينة حيّة وتحكم بسطح المكتب', 'Live preview & desktop control'],
+  controlBody: ['شاهد نتيجة عمل المساعد لحظة بلحظة في معاينة مدمجة، واتركه يتحكم بالتطبيقات والنوافذ تحت نظارتك وموافقتك في كل خطوة حساسة.', 'Watch results unfold in the built-in preview, and let the agent drive apps and windows with your oversight — and approval on anything sensitive.'],
+  providers: ['مدار… أو نماذجك أنت', 'Madar — or your own models'],
+  providersBody: ['ابدأ بنموذج مدار المدمج، أو صل أي مزوّد تفضّله بمفتاحك الخاص؛ رصيد مدار لمحادثات النموذج المدمج فقط، وبقية المزوّدين يحاسبونك عبر حساباتهم.', 'Start with the built-in Madar model, or connect any provider with your own key. Madar credits cover the built-in model only — other providers bill through your own accounts.'],
+  f4Title: ['ذاكرة تفهم مشروعك', 'Memory that knows your project'],
+  f4Body: ['يحتفظ Pilot بملاحظات مشروعك وخطة عمله بين الجلسات، فيكمل من حيث توقفت — لا من الصفر في كل مرة.', 'Pilot keeps your project notes and plan between sessions, so it picks up exactly where you left off — never from scratch.'],
+  f5Title: ['مهارات جاهزة… وقابلة للتوسيع', 'Skills ready to extend'],
+  f5Body: ['قوالب مهارات تعلّم المساعد أسلوب عملك المفضل، ويمكنك تعديلها أو كتابة مهاراتك الخاصة وتفعيلها بنقرة.', 'Skill templates teach the agent your preferred way of working — tweak them or write your own and switch them on in one click.'],
+  f6Title: ['الخطر… بقرار منك', 'Risk stays your call'],
+  f6Body: ['درجتا صلاحيات واضحتان: وضع آمن يسألك قبل الحذف واستبدال الملفات والإجراءات الحساسة، ووضع كامل يمنح المساعد حرية التنفيذ عندما تختار ذلك أنت.', 'Two clear permission modes: a safe mode that asks before deletions and sensitive actions, and a full mode that lets the agent execute freely — your choice, always.'],
+  builtIn: ['مدار · النموذج المدمج', 'Madar · the built-in model'],
+  welcomeTitle: ['رصيد واحد… لكل جلساتك مع مدار', 'One balance for every Madar session'],
+  welcomeBody: ['اشترك في باقة شهرية ويُضاف رصيدها إلى حسابك مع كل دفعة مؤكدة. تابع الرصيد والاستهلاك من داخل Pilot، وأدر التجديد أو أوقفه من رابط الاشتراك في إيصالك متى شئت.', 'Subscribe monthly and credits land in your account with each confirmed payment. Track balance and usage inside Pilot, and manage or cancel renewal from your receipt link anytime.'],
+  ctaTitle: ['جاهز تبني أسرع؟', 'Ready to build faster?'],
+  ctaBody: ['ثبّت Pilot على Windows وافتح أول مشروع لك اليوم. التنزيل مجاني، والباقات تبدأ من ‏$2.99 شهريًا عندما تحتاج رصيد مدار.', 'Install Pilot on Windows and open your first project today. Download is free — plans start at $2.99/month when you need Madar credits.']
 })

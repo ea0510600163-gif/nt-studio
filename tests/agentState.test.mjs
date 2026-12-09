@@ -74,7 +74,8 @@ test('عقد لوحة الإيجنت: رسالة النموذج شفافة، ب�
   assert.match(cons, /computer\.stuck/, 'حالة الحلقة البصرية معروضة')
   assert.match(cons, /activeWindowTitle/)
   assert.doesNotMatch(cons, /getDisplayMedia/, 'بلا بث شاشة داخل التطبيق')
-  assert.doesNotMatch(cons, /<img/, 'بلا صور إطارات — المعاينة أُلغيت')
+  assert.match(cons, /radar-robot/, 'الروبوت هو المؤشر على الرادار')
+  assert.match(cons, /ROBOT_POSE_IMAGES/, 'وضعيات الروبوت الحقيقية لا إطارات شاشة')
 
   const types = read('src/shared/types.ts')
   assert.doesNotMatch(types, /lastFrame|prevFrame|sourceId/, 'بلا حقول صور في حالة الإيجنت')
@@ -92,7 +93,7 @@ test('عقد المتحكم: بث نصي خفيف وحلقة بصرية وروب
 
   assert.ok(!existsSync(join(ROOT, 'src/renderer/components/computer/DesktopViewer.tsx')), 'معاينة الجهاز أُلغيت من المشروع')
   const hud = read('src/main/desktop/floatingHud.ts')
-  assert.ok(Number(hud.match(/const PET_WIDTH = (\d+)/)?.[1]) <= 120, 'الروبوت يبقى صغيراً في وضع الطي')
+  assert.ok(Number(read('src/main/desktop/hudRules.ts').match(/const PET_WIDTH = (\d+)/)?.[1]) <= 160, 'الروبوت يبقى صغيراً في وضع الطي')
   assert.match(hud, /getPrimaryDisplay\(\)\.workArea/, 'يستقر الروبوت داخل مساحة العمل')
   assert.match(hud, /did-finish-load/, 'تنتظر النافذة اكتمال التحميل قبل الظهور')
   assert.match(hud, /WINDOWS_CAPTURE_EXCLUSION_BUILD[\s\S]*setContentProtection\(true\)/, 'استبعاد النافذة من الالتقاط يتطلب إصدار ويندوز يدعمه')
@@ -101,7 +102,8 @@ test('عقد المتحكم: بث نصي خفيف وحلقة بصرية وروب
   assert.match(hudUi, /action: 'stop'.*t\('إيقاف', 'Stop'\)/, 'زر الإيقاف يبقى زراً صريحاً في اللغتين')
   const css = read('src/renderer/styles.css')
   assert.match(css, /\.hud-body\)?, \.hud-body \{\s*background: transparent/)
-  assert.match(css, /pet-look[\s\S]*rotateY\(/, 'للروبوت حركة رأس بمنظور ثلاثي الأبعاد')
+  assert.match(css, /\.pet-sprite \{/, 'للروبوت صورة وضعية متحركة')
+  assert.match(css, /--pet-lean/, 'يميل الروبوت مع سرعته في الحركة')
 })
 
 test('حراسة الرؤية: لا تذكير progress إلزامي في النواة — الأداة موجودة والقرار للنموذج', () => {

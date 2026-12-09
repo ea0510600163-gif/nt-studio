@@ -1,5 +1,3 @@
-// Shared helpers for the NT Studio edge functions (Deno runtime).
-
 export const corsHeaders: Record<string, string> = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'authorization, content-type, x-client-info, apikey',
@@ -13,12 +11,10 @@ export function json(body: unknown, status = 200, headers: Record<string, string
   })
 }
 
-/** Returns a response for CORS preflight requests, or null for normal requests. */
 export function preflight(req: Request): Response | null {
   return req.method === 'OPTIONS' ? new Response(null, { headers: corsHeaders }) : null
 }
 
-/** Constant-time string comparison (webhook secrets, tokens). */
 export function timingSafeEqual(a: string, b: string): boolean {
   const x = new TextEncoder().encode(a)
   const y = new TextEncoder().encode(b)
@@ -32,33 +28,48 @@ export function env(name: string, fallback = ''): string {
   return Deno.env.get(name) ?? fallback
 }
 
-export function num(name: string, fallback: number): number {
-  const raw = Deno.env.get(name)
-  const n = raw === undefined || raw === '' ? NaN : Number(raw)
-  return Number.isFinite(n) ? n : fallback
+function keyFromDictionary(name: string): string {
+  const raw = env(name)
+  if (!raw) return ''
+  const keys: unknown = JSON.parse(raw)
+  if (!keys || typeof keys !== 'object' || Array.isArray(keys)) throw new Error('supabase_keys_invalid')
+  const key = (keys as Record<string, unknown>).default
+  return typeof key === 'string' ? key : ''
 }
 
-/** Conservative token estimate: Arabic is heavier per character than English. */
+export function supabaseKeys(): { publishable: string; secret: string } {
+  return {
+    publishable: keyFromDictionary('SUPABASE_PUBLISHABLE_KEYS') || env('SUPABASE_ANON_KEY'),
+    secret: keyFromDictionary('SUPABASE_SECRET_KEYS') || env('SUPABASE_SERVICE_ROLE_KEY')
+  }
+}
+
+export interface CreditRates {
+  inputPerMillion: number
+  outputPerMillion: number
+  creditUsd: number
+}
+
+export function creditRates(): CreditRates | null {
+  const input = Deno.env.get('INPUT_COST_PER_MTOK')
+  const output = Deno.env.get('OUTPUT_COST_PER_MTOK')
+  const credit = Deno.env.get('CREDIT_COST_USD')
+  if (input === undefined || output === undefined || credit === undefined || !input.trim() || !output.trim() || !credit.trim()) return null
+  const inputPerMillion = Number(input)
+  const outputPerMillion = Number(output)
+  const creditUsd = Number(credit)
+  if (![inputPerMillion, outputPerMillion, creditUsd].every(Number.isFinite) || inputPerMillion < 0 || outputPerMillion < 0 || creditUsd <= 0) return null
+  return { inputPerMillion, outputPerMillion, creditUsd }
+}
+
 export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 3)
 }
 
-/**
- * Credit pricing.
- *
- * One credit is allowed to cost us CREDIT_COST_USD upstream (default $0.001).
- * Rates default to mimo-v2.6-flash: $0.14 / 1M input, $0.28 / 1M output.
- *
- * Revenue per credit (from the plans table):
- *   Starter  $2.99 / 1000 = $0.00299  -> ~67% margin at full consumption
- *   Plus     $5.99 / 2500 = $0.00240  -> ~58%
- *   Pro      $9.99 / 5500 = $0.00182  -> ~45%
- * The 100 free credits cost us ~$0.10 at most, which is the signup acquisition cost.
- */
-export function creditsFor(inputTokens: number, outputTokens: number): number {
-  const inRate = num('INPUT_COST_PER_MTOK', 0.14)
-  const outRate = num('OUTPUT_COST_PER_MTOK', 0.28)
-  const creditCost = num('CREDIT_COST_USD', 0.001)
-  const cost = (inputTokens / 1_000_000) * inRate + (outputTokens / 1_000_000) * outRate
-  return Math.max(1, Math.ceil(cost / creditCost))
+export function creditsFor(inputTokens: number, outputTokens: number, rates: CreditRates): number {
+  if (!Number.isSafeInteger(inputTokens) || inputTokens < 0 || !Number.isSafeInteger(outputTokens) || outputTokens < 0) {
+    throw new Error('invalid_token_count')
+  }
+  const cost = (inputTokens / 1_000_000) * rates.inputPerMillion + (outputTokens / 1_000_000) * rates.outputPerMillion
+  return Math.max(1, Math.ceil(cost / rates.creditUsd))
 }

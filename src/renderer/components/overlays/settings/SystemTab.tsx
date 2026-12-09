@@ -230,8 +230,8 @@ export default function SystemTab() {
         </div>
         <p className="set-hint">
           {lang === 'ar'
-            ? 'لا يجمع المطوّر أي بيانات ولا توجد تيليمترية. تبقى المحادثات والمشاريع والإعدادات على جهازك، ويُرسل السياق فقط إلى مزوّد النموذج الذي اخترته عند بدء العمل (وفي وضع Agent قد تُرسل لقطات الشاشة والحافظة). مفاتيح API ورمز GitHub مشفّرة عبر نظام ويندوز. يمكنك حذف المحادثات والمشاريع من التطبيق، أو حذف مجلد البيانات كاملاً بعد إغلاقه.'
-            : 'The developer collects no data and there is no telemetry. Chats, projects, and settings stay on your machine; context is sent only to the model provider you chose when you start a run (Agent mode may also send screenshots and clipboard content). API keys and the GitHub token are encrypted by Windows. You can delete chats and projects in the app, or delete the whole data folder after closing it.'}
+            ? 'لم يظهر في مراجعة الكود عميل تحليلات أو تيليمترية داخل التطبيق، لكن بعض الميزات تستخدم خدمات خارجية: تسجيل الدخول والمحفظة والاشتراك عبر Supabase، والمشتريات عبر Gumroad. عند تفعيل Madar، تمر الطلبات عبر خادم Pilot إلى مزوّد النموذج المدمج؛ ومزوّدك الخاص يتلقى السياق مباشرةً. قد يشمل السياق رسائل ونتائج أدوات، وفي وضع Agent لقطات شاشة أو محتوى الحافظة. مفاتيح API ورموز الجلسة تُحفظ عبر تشفير Windows، بينما المحادثات والإعدادات المحلية غير مشفّرة. حذف مجلد البيانات لا يحذف حسابك أو سجلات الدفع والرصيد لدى الخدمات الخارجية.'
+            : 'A code review found no analytics or telemetry client in the app, but some features use external services: sign-in, wallet, and subscription data through Supabase, and purchases through Gumroad. When enabled, Madar requests pass through Pilot’s server to its configured model provider; your own provider receives context directly. Context may include messages and tool results, and Agent mode may send screenshots or clipboard content. API keys and session tokens are stored using Windows encryption, while local chats and settings are not encrypted. Deleting the local data folder does not delete your account or remote billing and credit records.'}
         </p>
       </SectionCard>
     </div>

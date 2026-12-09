@@ -1,6 +1,8 @@
-import { BrowserWindow, app, desktopCapturer, session as electronSession } from 'electron'
+import { handleAccountLink } from './account'
+import { BrowserWindow, app, dialog } from 'electron'
+import { autoUpdater } from 'electron-updater'
 import { join } from 'path'
-import { flushAll, getWindow, send, setWindow } from './bus'
+import { flushAll, getWindow, send, setActivitySink, setWindow } from './bus'
 import { ensureFingerprint } from './env/fingerprint'
 import { registerIpc } from './ipc'
 import { initLogger, log } from './logger'
@@ -46,7 +48,17 @@ function applyZoom(intent: number) {
   win.webContents.setZoomLevel(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, level)))
 }
 
+function checkForUpdates() {
+  if (!app.isPackaged) return
+  autoUpdater.autoDownload = true
+  autoUpdater.autoInstallOnAppQuit = true
+  autoUpdater.on('update-downloaded', (info) => log.info(`تحديث جاهز للتثبيت عند الخروج: ${info.version}`))
+  autoUpdater.on('error', (e) => log.warn('تعذّر فحص التحديثات', String(e)))
+  void autoUpdater.checkForUpdatesAndNotify().catch((e) => log.warn('تعذّر فحص التحديثات', String(e)))
+}
+
 function initializeRuntime() {
+  checkForUpdates()
   try { ensureRoot() } catch (e) { log.error('تعذّر إنشاء مساحة العمل', String(e)) }
   try { syncOpencodeCatalog() } catch (e) { log.warn('تعذّر تحديث كتالوج OpenCode Go', String(e)) }
   try { warmSecrets() } catch (e) { log.warn('تعذّر تهيئة المفاتيح', String(e)) }
@@ -125,32 +137,32 @@ function createWindow() {
 app.whenReady().then(() => {
   if (!singleInstance) return
   initLogger(app.getPath('userData'), app.isPackaged)
-  try {
-    electronSession.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
-      desktopCapturer
-        .getSources({ types: ['screen'] })
-        .then((sources) => {
-          const primary = sources[0]
-          if (primary) callback({ video: primary })
-          else callback({})
-        })
-        .catch(() => callback({}))
-    })
-  } catch (e) {
-    log.warn('تعذّر تهيئة بث سطح المكتب', String(e))
-  }
   if (RTL_LOCALE.test(app.getLocale())) {
     log.info(`لغة النظام RTL (${app.getLocale()}): فُرض اتجاه الواجهة LTR لمنع عكس موضع المعاينة`)
   }
-  registerIpc()
+  try {
+    registerIpc()
+  } catch (e) {
+    log.error('تعذّر تهيئة التطبيق (قاعدة البيانات)', String(e))
+    dialog.showErrorBox('تعذّر فتح قاعدة البيانات', `${String(e)}\n\nراجع ملفات السجل في مجلد بيانات التطبيق ثم أعد المحاولة.`)
+    app.quit()
+    return
+  }
   try { floatingHud.setLanguage(getSettings().language) } catch (e) { log.warn('تعذّر قراءة لغة الواجهة', String(e)) }
+  setActivitySink((event) => floatingHud.onAgentEvent(event))
+  if (app.isPackaged) app.setAsDefaultProtocolClient('nt-studio')
+  else app.setAsDefaultProtocolClient('nt-studio', process.execPath, [app.getAppPath()])
   createWindow()
+  const initialLink = process.argv.find((arg) => arg.startsWith('nt-studio://'))
+  if (initialLink) void handleAccountLink(initialLink)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
-app.on('second-instance', () => {
+app.on('second-instance', (_event, argv) => {
+  const link = argv.find((arg) => arg.startsWith('nt-studio://'))
+  if (link) void app.whenReady().then(() => handleAccountLink(link))
   const w = winRef
   if (w && !w.isDestroyed()) {
     if (w.isMinimized()) w.restore()

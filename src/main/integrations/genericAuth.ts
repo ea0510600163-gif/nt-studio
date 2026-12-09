@@ -125,10 +125,12 @@ async function authServer(as: string, serverUrl: string, explicit?: string, sign
 export async function discover(id: IntegrationId, signal?: AbortSignal): Promise<{ needsAuth: boolean; server?: AuthServer; scope?: string; resource?: string }> {
   const connector = PLATFORMS[id]
   const { challenge, needsAuth } = await probe(connector.url, signal)
-  if (!needsAuth) return { needsAuth: false }
+  const oauth = connector.authKind === 'oauth-dcr' || connector.authKind === 'oauth-manual'
+  if (!needsAuth && !oauth) return { needsAuth: false }
   const metadataUrl = challenge.resource ?? new URL('/.well-known/oauth-protected-resource' + new URL(connector.url).pathname, connector.url).href
   let resource: ProtectedResource | null = null
   try { resource = await protectedResource(metadataUrl, signal) } catch {}
+  if (!needsAuth && !resource?.authorizationServers?.length) return { needsAuth: false }
   const as = resource?.authorizationServers?.[0] ?? new URL(connector.url).origin
   const server = await authServer(as, connector.url, challenge.authorizationUri, signal)
   const scope = challenge.scope ?? connector.scopes ?? resource?.scopesSupported?.join(' ')
@@ -164,6 +166,10 @@ export async function authorizeUrl(session: OAuthSession): Promise<string> {
   url.searchParams.set('state', session.state)
   if (session.scope) url.searchParams.set('scope', session.scope)
   if (session.resource) url.searchParams.set('resource', session.resource)
+  if (url.hostname === 'accounts.google.com') {
+    url.searchParams.set('access_type', 'offline')
+    url.searchParams.set('prompt', 'consent')
+  }
   return url.href
 }
 

@@ -37,7 +37,7 @@ function memoryFor(s: Session): string | undefined {
 function describeUse(u: { name: string; input?: unknown }): string {
   const i = (u.input ?? {}) as Record<string, unknown>
   const c = Array.isArray(i.coordinate) ? ` (${Math.round(Number(i.coordinate[0]))},${Math.round(Number(i.coordinate[1]))})` : i.x != null && i.y != null ? ` (${Math.round(Number(i.x))},${Math.round(Number(i.y))})` : ''
-  const detail = i.text != null ? ` «${String(i.text).slice(0, 40)}»` : i.key != null ? ` ${String(i.key)}` : i.app != null ? ` ${String(i.app)}` : i.window_title != null ? ` ${String(i.window_title)}` : ''
+  const detail = i.text != null ? ` [typed ${String(i.text).length} chars]` : i.key != null ? ` ${String(i.key)}` : i.app != null ? ` ${String(i.app)}` : i.window_title != null ? ` ${String(i.window_title)}` : ''
   return `${u.name}:${String(i.action ?? '')}${c}${detail}`
 }
 
@@ -88,6 +88,7 @@ function makeCtx(s: Session, signal: AbortSignal, vision: boolean, model: () => 
           resolve(v)
         }
         const onAbort = () => done('')
+        if (signal.aborted) return done('')
         s.asks.set(askId, done)
         signal.addEventListener('abort', onAbort, { once: true })
         emit({ t: 'status', sessionId: s.id, phase: 'waiting', label: 'بانتظار إجابتك' })
@@ -292,13 +293,15 @@ function capThinking(r: LlmResult): LlmResult {
   return {
     ...r,
     content: r.content.map((b) =>
-      b.type === 'thinking' && b.text.length > max ? { ...b, text: `${b.text.slice(0, max)}\n[… اختُصر التفكير المحفوظ …]` } : b
+      b.type === 'thinking' && b.text.length > max ? { type: 'thinking' as const, text: `${b.text.slice(0, max)}\n[… اختُصر التفكير المحفوظ …]` } : b
     )
   }
 }
 
 async function summarizer(s: Session, a: Active, signal: AbortSignal) {
   return async (prompt: string, text: string): Promise<string> => {
+    if (a.current.provider.tool === 'opencode')
+      throw new Error('هدف OpenCode لا يصلح للتلخيص (وكيل خادم قد ينفّذ نص السجل كمهام) — سيُستخدم التقليص القوي بدلاً منه')
     const r = await withRetry(
       () => callLlm({ system: prompt, messages: [{ role: 'user', content: [{ type: 'text', text }] }], tools: [], target: a.current, signal, maxTokens: 3000, sessionId: a.sessionId, idleMs: IDLE_MS_PATIENT, connectMs: LIMITS.llmConnectMs }, { onText: () => {}, onThinking: () => {} }),
       { signal, onRetry: () => {}, maxAttempts: SUMMARIZER_ATTEMPTS }
@@ -309,8 +312,8 @@ async function summarizer(s: Session, a: Active, signal: AbortSignal) {
 }
 
 function persistPush(s: Session, msgs: Msg[]) {
-  s.messages.push(...msgs)
   db().msgAppend(s.id, msgs.map(persistable))
+  s.messages.push(...msgs)
   s.save()
 }
 
@@ -406,49 +409,6 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
   s.resumable = true
   s.abort = new AbortController()
   const signal = s.abort.signal
-
-  if (s.mode === 'agent') {
-    desktopController.startSession(s.id)
-  }
-
-  if (s.mode === 'agent' && opts.userText?.trim()) {
-    if (!s.memory) s.memory = createAgentMemory(opts.userText)
-    else setAgentGoal(s.memory, opts.userText)
-    s.save()
-  }
-
-  repairDangling(s)
-
-  if (opts.userText || images.length) {
-    s.cumulativeSteps = 0
-    if (opts.userText && isDefaultSessionTitle(s.title))
-      s.title = opts.userText.replace(/\s+/g, ' ').slice(0, 60)
-    const blocks: Block[] = []
-    if (opts.userText) blocks.push({ type: 'text', text: opts.userText })
-    for (const im of images) blocks.push({ type: 'image', mediaType: im.mediaType, data: im.data })
-    if (s.mode === 'agent' && active.current.model.vision && !images.length) {
-      try {
-        const initShot = await desktopController.screenshot(true)
-        blocks.push({
-          type: 'text',
-          text: `[لقطة شاشة حية لسطح المكتب الآن (${initShot.width}×${initShot.height}) | المؤشر عند (${initShot.cursorX}, ${initShot.cursorY}) | النافذة النشطة: «${initShot.activeTitle || 'سطح المكتب'}»]`
-        })
-        blocks.push({ type: 'image', mediaType: initShot.mediaType, data: initShot.data })
-      } catch {}
-    }
-    persistPush(s, [{ role: 'user', origin: 'human', content: blocks, at: Date.now() }])
-  } else if (s.mode === 'agent') {
-    const digest = s.memory ? actionsDigest(s.memory) : ''
-    const blocks: Block[] = [{ type: 'text', text: `[استئناف العمل]\n${digest ? `${digest}\n` : ''}الحالة الحالية معروضة في لقطة الشاشة المرفقة.` }]
-    if (active.current.model.vision) {
-      try {
-        const shot = await desktopController.screenshot(true)
-        blocks.push({ type: 'image', mediaType: shot.mediaType, data: shot.data })
-      } catch {}
-    }
-    persistPush(s, [{ role: 'user', origin: 'system', content: blocks, at: Date.now() }])
-  } else s.save()
-
   const guard = new LoopGuard()
   const runStartedAt = Date.now()
   let reason: RunEndReason = 'done'
@@ -457,6 +417,52 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
   let truncStalls = 0
 
   try {
+    if (s.mode === 'agent') {
+      desktopController.startSession(s.id, opts.userText)
+    }
+
+    if (s.mode === 'agent' && opts.userText?.trim()) {
+      if (!s.memory) s.memory = createAgentMemory(opts.userText)
+      else setAgentGoal(s.memory, opts.userText)
+      s.save()
+    }
+
+    repairDangling(s)
+
+    if (opts.userText || images.length) {
+      s.cumulativeSteps = 0
+      if (opts.userText && isDefaultSessionTitle(s.title))
+        s.title = opts.userText.replace(/\s+/g, ' ').slice(0, 60)
+      const blocks: Block[] = []
+      if (opts.userText) blocks.push({ type: 'text', text: opts.userText })
+      for (const im of images) blocks.push({ type: 'image', mediaType: im.mediaType, data: im.data })
+      if (s.mode === 'agent' && active.current.model.vision && !images.length) {
+        try {
+          const initShot = await desktopController.screenshot(true)
+          blocks.push({
+            type: 'text',
+            text: `[لقطة شاشة حية لسطح المكتب الآن (${initShot.width}×${initShot.height}) | المؤشر عند (${initShot.cursorX}, ${initShot.cursorY}) | النافذة النشطة: «${initShot.activeTitle || 'سطح المكتب'}»]`
+          })
+          blocks.push({ type: 'image', mediaType: initShot.mediaType, data: initShot.data })
+        } catch (e) {
+          log.warn('تعذّر التقاط لقطة سطح المكتب عند بدء الجلسة', errMsg(e))
+        }
+      }
+      persistPush(s, [{ role: 'user', origin: 'human', content: blocks, at: Date.now() }])
+    } else if (s.mode === 'agent') {
+      const digest = s.memory ? actionsDigest(s.memory) : ''
+      const blocks: Block[] = [{ type: 'text', text: `[استئناف العمل]\n${digest ? `${digest}\n` : ''}الحالة الحالية معروضة في لقطة الشاشة المرفقة.` }]
+      if (active.current.model.vision) {
+        try {
+          const shot = await desktopController.screenshot(true)
+          blocks.push({ type: 'image', mediaType: shot.mediaType, data: shot.data })
+        } catch (e) {
+          log.warn('تعذّر التقاط لقطة سطح المكتب عند الاستئناف', errMsg(e))
+        }
+      }
+      persistPush(s, [{ role: 'user', origin: 'system', content: blocks, at: Date.now() }])
+    } else s.save()
+
     for (let step = 1; ; step++) {
       if (signal.aborted) throw abortError()
       if (desktopController.ownsSession(s.id)) {
@@ -473,7 +479,9 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
             try {
               const fresh = await desktopController.screenshot(true)
               takeoverBlocks.push({ type: 'image', mediaType: fresh.mediaType, data: fresh.data })
-            } catch {}
+            } catch (e) {
+              log.warn('تعذّر التقاط لقطة بعد استلام التحكم', errMsg(e))
+            }
           }
           persistPush(s, [{ role: 'user', origin: 'system', content: takeoverBlocks }])
         }
@@ -528,7 +536,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
       if (s.mode === 'agent' && text && desktopController.ownsSession(s.id)) {
         desktopController.setThought(text)
       }
-      emit({ t: 'assistant_done', sessionId: s.id })
+      emit({ t: 'assistant_done', sessionId: s.id, text })
       const reported = contextTokensOf(result.usage)
       if (reported > 0) tokens = reported
       win = active.current.model.contextWindow
@@ -598,7 +606,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
         const mem = s.memory
         for (const u of uses) {
           const r = results.get(u.id)
-          if (r && (u.name === 'computer' || u.name === 'desktop_app')) {
+          if (r && u.name === 'computer') {
             recordAction(mem, step, describeUse(u), String(r.content ?? '').split('\n')[0], !r.isError)
           }
           if (!r || r.isError) continue
@@ -634,14 +642,24 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
     const pendingAsks = [...s.asks.values()]
     s.asks.clear()
     for (const resolve of pendingAsks) resolve('')
-    s.save()
-    desktopController.endSession(s.id, reason)
+    try {
+      s.save()
+    } catch (e) {
+      log.warn('تعذّر حفظ الجلسة عند إنهاء الجولة', errMsg(e))
+    }
+    try {
+      desktopController.endSession(s.id, reason)
+    } catch (e) {
+      log.warn('تعذّر إنهاء جلسة سطح المكتب', errMsg(e))
+    }
     if (s.mode === 'agent' && reason === 'done' && s.memory?.goal) {
       try {
         recordTaskOutcome(s.memory.goal, lastAssistantText(s), s.memory.files.map((f) => f.path))
-      } catch {}
+      } catch (e) {
+        log.warn('تعذّر تسجيل نتيجة المهمة', errMsg(e))
+      }
     }
-    if (reason === 'done' && s.project) void checkpoint(s.project.dir, 'نهاية المهمة').catch(() => {})
+    if (reason === 'done' && s.project) void checkpoint(s.project.dir, 'نهاية المهمة').catch((e) => log.warn('تعذّر حفظ نقطة استرجاع نهاية المهمة', errMsg(e)))
     emit({ t: 'status', sessionId: s.id, phase: 'idle' })
     emit({ t: 'run_end', sessionId: s.id, reason })
   }
@@ -663,8 +681,8 @@ async function compactNow(s: Session, a: Active, signal: AbortSignal, keep = 10)
       const first = compacted[0]?.content[0]
       if (digest && first && first.type === 'text') first.text += `\n\n${digest}`
     }
-    s.messages = compacted
     db().msgReplace(s.id, compacted.map(persistable))
+    s.messages = compacted
     emit({ t: 'notice', sessionId: s.id, level: 'info', text: 'جرى تلخيص الجزء القديم من المحادثة للحفاظ على السياق.' })
     return true
   } catch (e) {
@@ -697,5 +715,8 @@ function repairDangling(s: Session) {
 }
 
 export function answerAsk(s: Session, askId: string, value: string) {
-  s.asks.get(askId)?.(value)
+  const resolve = s.asks.get(askId)
+  if (!resolve) return
+  resolve(value)
+  emit({ t: 'ask_answered', sessionId: s.id, askId, value })
 }

@@ -16,13 +16,13 @@ const SNAPSHOT_JS = `(() => {
     if (items.length >= 80) break; if (!vis(e)) continue;
     const ref = ++n; e.setAttribute('data-nt-ref', String(ref));
     const r = e.getBoundingClientRect(); const tag = e.tagName.toLowerCase();
-    const label = String(e.getAttribute('aria-label') || e.innerText || e.value || e.placeholder || e.alt || e.title || '').trim().replace(/\\s+/g, ' ').slice(0, 60);
+    const label = String(e.getAttribute('aria-label') || e.innerText || (e.type === 'password' ? '' : e.value) || e.placeholder || e.alt || e.title || '').trim().replace(/\\s+/g, ' ').slice(0, 60);
     const x = [];
     if (tag === 'input') x.push('type=' + (e.type || 'text'));
     if (e.name) x.push('name=' + e.name); if (e.id) x.push('#' + e.id);
     if (e.getAttribute('href')) x.push('→' + e.getAttribute('href').slice(0, 60));
     if (e.disabled) x.push('معطّل'); if (e.checked) x.push('محدد');
-    if (tag === 'input' || tag === 'textarea') x.push('قيمة="' + String(e.value).slice(0, 30) + '"');
+    if (tag === 'input' || tag === 'textarea') x.push(e.type === 'password' ? 'قيمة="•••"' : 'قيمة="' + String(e.value).slice(0, 30) + '"');
     items.push('[' + ref + '] ' + tag + ' «' + label + '» ' + x.join(' ') + ' @' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + '×' + Math.round(r.height));
   }
   const heads = [...document.querySelectorAll('h1,h2,h3')].filter(vis).slice(0, 25).map((h) => h.tagName.toLowerCase() + ': ' + h.innerText.trim().slice(0, 80));

@@ -5,12 +5,28 @@ import { OPENCODE_GO, catalogFor } from '../../shared/catalogs'
 import { isLocalBaseUrl } from '../../shared/trusted'
 import { mergeModelLists } from '../../shared/modelMeta'
 import { inferModel } from '../../shared/models'
+import { resolveHeaderTemplates } from '../../shared/endpoint'
 import { fetchModelList } from '../providers/llm'
 import { log, registerSecret } from '../logger'
 import { uid } from '../util/index'
 import { db } from './db'
 
 interface StoredProvider extends Omit<ProviderPublic, 'hasKey'> {}
+
+const MAX_HEADERS = 30
+const MAX_HEADER_VALUE = 4000
+
+function cleanHeaders(input: unknown): Record<string, string> | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined
+  const out: Record<string, string> = {}
+  for (const [name, value] of Object.entries(input as Record<string, unknown>)) {
+    const key = name.trim()
+    if (!key || typeof value !== 'string' || value.length > MAX_HEADER_VALUE) continue
+    out[key] = value
+    if (Object.keys(out).length >= MAX_HEADERS) break
+  }
+  return Object.keys(out).length ? out : undefined
+}
 
 let settingsCache: Settings | null = null
 let providersCache: ProviderPublic[] | null = null
@@ -50,7 +66,7 @@ function applyLiveCatalog(id: string, models: ModelInfo[]): boolean {
   if (!p || !models.length) return false
   const next = mergeModelLists(p.models, models)
   if (JSON.stringify(next) === JSON.stringify(p.models)) return false
-  db().put('providers', id, { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, models: next, opencode: p.opencode })
+  db().put('providers', id, { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, models: next, opencode: p.opencode, headers: p.headers, barePath: p.barePath, tool: p.tool })
   providersCache = null
   return true
 }
@@ -62,7 +78,7 @@ export async function refreshProviderCatalogs(): Promise<boolean> {
     const key = getKey(p.id)
     if (!key) continue
     try {
-      const models = await fetchModelList(p.baseUrl, key, p.apiStyle)
+      const models = await fetchModelList(p.baseUrl, key, p.apiStyle, resolveHeaderTemplates(p.headers, key), p.barePath)
       if (applyLiveCatalog(p.id, models)) changed = true
     } catch (e) {
       log.warn(`تعذّر تحديث كتالوج المزوّد ${p.name}`, String(e))
@@ -92,13 +108,17 @@ export function saveProvider(input: ProviderInput): ProviderPublic {
   const apiKey = input.apiKey?.trim() ?? ''
   if (apiKey && !safeStorage.isEncryptionAvailable()) throw new Error('التشفير غير متاح على هذا الجهاز؛ لن يُحفظ المفتاح كنص صريح.')
   const encryptedKey = apiKey ? safeStorage.encryptString(apiKey).toString('base64') : ''
+  const existing = typeof input.id === 'string' && input.id ? getProvider(input.id) : undefined
   const stored: StoredProvider = {
     id,
     name: String(input.name ?? '').trim() || 'مزود',
     baseUrl: baseUrl.replace(/\/+$/, ''),
     apiStyle,
     models: Array.isArray(input.models) ? input.models.filter((m) => m && typeof (m as { id?: unknown }).id === 'string') : [],
-    opencode: input.opencode
+    opencode: input.opencode,
+    headers: input.headers === undefined ? existing?.headers : cleanHeaders(input.headers),
+    barePath: input.barePath === undefined ? existing?.barePath : input.barePath,
+    tool: input.tool === undefined ? existing?.tool : input.tool
   }
   db().put('providers', id, stored)
   if (apiKey) {
@@ -154,7 +174,7 @@ export function getKey(id: string): string {
 }
 
 export interface ResolvedTarget {
-  provider: { id: string; name: string; baseUrl: string; apiStyle: 'openai' | 'anthropic' | 'responses'; apiKey: string; opencode?: boolean }
+  provider: { id: string; name: string; baseUrl: string; apiStyle: 'openai' | 'anthropic' | 'responses'; apiKey: string; opencode?: boolean; headers?: Record<string, string>; barePath?: boolean; tool?: string }
   model: ModelInfo
 }
 
@@ -163,9 +183,13 @@ export function resolveModel(ref: ModelRef | null | undefined): ResolvedTarget |
   const p = getProvider(ref.providerId)
   if (!p) return null
   const found = p.models.find((m) => m.id === ref.modelId)
-  const model = found ?? inferModel(ref.modelId)
-  if (!found) model.id = ref.modelId
-  return { provider: { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, apiKey: getKey(p.id), opencode: p.opencode }, model }
+  const base = inferModel(ref.modelId)
+  const model = found
+    ? { ...base, ...found, contextWindow: found.contextWindow > 0 ? found.contextWindow : base.contextWindow, maxOutput: found.maxOutput ?? base.maxOutput }
+    : base
+  model.id = ref.modelId
+  const apiKey = getKey(p.id)
+  return { provider: { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, apiKey, opencode: p.opencode, headers: resolveHeaderTemplates(p.headers, apiKey), barePath: p.barePath, tool: p.tool }, model }
 }
 
 export function listVisionModel(): ResolvedTarget | null {
@@ -173,7 +197,7 @@ export function listVisionModel(): ResolvedTarget | null {
     const key = getKey(p.id)
     if (!key && !isLocalBaseUrl(p.baseUrl)) continue
     const m = p.models.find((x) => x.vision)
-    if (m) return { provider: { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, apiKey: key, opencode: p.opencode }, model: m }
+    if (m) return { provider: { id: p.id, name: p.name, baseUrl: p.baseUrl, apiStyle: p.apiStyle, apiKey: key, opencode: p.opencode, headers: resolveHeaderTemplates(p.headers, key), barePath: p.barePath, tool: p.tool }, model: m }
   }
   return null
 }

@@ -13,3 +13,9 @@ outputs
 .perch
 .zwork
 .workbuddy-ai
+audit-state/
+out.bak/
+.cache-tools/
+.manus/
+.kombai/
+supabase/.temp/

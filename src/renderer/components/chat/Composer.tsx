@@ -87,19 +87,20 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
   const setSessionConnectors = useStore((s) => s.setSessionConnectors)
   const connected = integrations.filter((x) => x.status === 'connected')
   const enabledCount = connected.filter((c) => isConnectorEnabled(sessionConnectors, c.id)).length
+  const usagePct = usage && usage.window > 0 ? Math.min(100, (usage.tokens / usage.window) * 100) : 0
 
   const [text, setText] = useState('')
   const [images, setImages] = useState<PendingImage[]>([])
   const [pickedFiles, setPickedFiles] = useState<PickedFile[]>([])
   const [pickedFolder, setPickedFolder] = useState<PickedFolder | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [menuView, setMenuView] = useState<'main' | 'skills'>('main')
+  const [menuView, setMenuView] = useState<'main' | 'skills' | 'connectors'>('main')
   const [skillQuery, setSkillQuery] = useState('')
   const [importing, setImporting] = useState(false)
   const [reading, setReading] = useState(0)
   const [slash, setSlash] = useState<string | null>(null)
   const [slashActive, setSlashActive] = useState(0)
-  const [connectorsOpen, setConnectorsOpen] = useState(false)
+  const [usageOpen, setUsageOpen] = useState(false)
 
   const readingRef = useRef(0)
   const submitting = useRef(false)
@@ -108,7 +109,7 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const ta = useRef<HTMLTextAreaElement>(null)
   const menuWrap = useRef<HTMLDivElement>(null)
-  const connectorsWrap = useRef<HTMLDivElement>(null)
+  const usageWrap = useRef<HTMLDivElement>(null)
 
   const vision = useMemo(() => {
     if (!defaultModel) return true
@@ -189,7 +190,6 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
     setPickedFolder(null)
     setMenuOpen(false)
     setSlash(null)
-    setConnectorsOpen(false)
   }, [sessionId])
 
   useEffect(() => {
@@ -209,12 +209,12 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
   }, [menuOpen])
 
   useEffect(() => {
-    if (!connectorsOpen) return
+    if (!usageOpen) return
     const onDown = (e: MouseEvent) => {
-      if (!connectorsWrap.current?.contains(e.target as Node)) setConnectorsOpen(false)
+      if (!usageWrap.current?.contains(e.target as Node)) setUsageOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setConnectorsOpen(false)
+      if (e.key === 'Escape') setUsageOpen(false)
     }
     window.addEventListener('mousedown', onDown)
     window.addEventListener('keydown', onKey)
@@ -222,7 +222,7 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
       window.removeEventListener('mousedown', onDown)
       window.removeEventListener('keydown', onKey)
     }
-  }, [connectorsOpen])
+  }, [usageOpen])
 
   useLayoutEffect(() => {
     const el = ta.current
@@ -338,24 +338,38 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
     submitting.current = true
     const parts: string[] = []
     if (activeSkill) {
-      parts.push(formatSkillBlock(activeSkill.label, activeSkill.id, activeSkill.content))
+      parts.push(formatSkillBlock(activeSkill.label, activeSkill.id, activeSkill.content, lang))
     }
     if (pickedFolder) {
-      parts.push(`[المجلد المرفق: ${pickedFolder.path}]\nمحتويات المجلد: ${pickedFolder.entries.join(', ') || '(فارغ)'}`)
+      parts.push(
+        lang === 'ar'
+          ? `[المجلد المرفق: ${pickedFolder.path}]\nمحتويات المجلد: ${pickedFolder.entries.join(', ') || '(فارغ)'}`
+          : `[Attached folder: ${pickedFolder.path}]\nFolder contents: ${pickedFolder.entries.join(', ') || '(empty)'}`
+      )
     }
     for (const f of pickedFiles) {
       parts.push(
         f.preview
-          ? `[الملف المرفق: ${f.path} (${f.size}B)]\n\`\`\`\n${f.preview}\n\`\`\``
-          : `[الملف المرفق: ${f.path} (${f.size}B)]`
+          ? lang === 'ar'
+            ? `[الملف المرفق: ${f.path} (${f.size}B)]\n\`\`\`\n${f.preview}\n\`\`\``
+            : `[Attached file: ${f.path} (${f.size}B)]\n\`\`\`\n${f.preview}\n\`\`\``
+          : lang === 'ar'
+            ? `[الملف المرفق: ${f.path} (${f.size}B)]`
+            : `[Attached file: ${f.path} (${f.size}B)]`
       )
     }
     if (text.trim()) {
       parts.push(text.trim())
     } else if (activeSkill) {
-      parts.push(activeSkill.id === 'skill-creator' ? 'Help me design and create a new professional skill (English only) and save it with skill_save.' : `نفّذ المطلوب وفق مهارة «${activeSkill.label}».`)
+      parts.push(
+        activeSkill.id === 'skill-creator'
+          ? 'Help me design and create a new professional skill (English only) and save it with skill_save.'
+          : lang === 'ar'
+            ? `نفّذ المطلوب وفق مهارة «${activeSkill.label}».`
+            : `Carry out the task following the skill “${activeSkill.label}”.`
+      )
     } else if (pickedFolder || pickedFiles.length) {
-      parts.push('افحص المرفقات وابدأ العمل عليها.')
+      parts.push(lang === 'ar' ? 'افحص المرفقات وابدأ العمل عليها.' : 'Inspect the attachments and start working on them.')
     }
 
     const finalMessage = parts.join('\n\n')
@@ -601,12 +615,11 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
               type="button"
               className="composer-plus-btn disabled:cursor-not-allowed disabled:opacity-45"
               data-open={menuOpen}
-              title={L(lang, 'إضافة صورة، ملف، مجلد، أو مهارة', 'Add an image, file, folder, or skill')}
-              aria-label={L(lang, 'قائمة الإضافات والمهارات', 'Attachments and skills menu')}
+              title={L(lang, 'إضافة صورة، ملف، مجلد، مهارة، أو موصلات', 'Add an image, file, folder, skill, or connectors')}
+              aria-label={L(lang, 'قائمة الإضافات والمهارات والموصلات', 'Attachments, skills, and connectors menu')}
               aria-expanded={menuOpen}
               disabled={noModel}
               onClick={() => {
-                setConnectorsOpen(false)
                 if (menuOpen) {
                   closeMenu()
                   return
@@ -628,16 +641,15 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
                       type="button"
                       role="menuitem"
                       className="composer-menu-item"
+                      title={L(lang, 'إرفاق صورة أو لقطة شاشة (Ctrl+V)', 'Attach an image or screenshot (Ctrl+V)')}
                       onClick={() => {
                         closeMenu()
                         fileRef.current?.click()
                       }}
                     >
                       <span className="composer-menu-icon"><ImagePlus size={12} /></span>
-                      <div className="min-w-0 flex-1">
-                        <div className="font-semibold">{L(lang, 'إضافة صورة', 'Add image')}</div>
-                        <div className="t-2xs text-mute">{L(lang, 'إرفاق صور أو لقطات شاشة (أو الصق بـ Ctrl+V)', 'Attach images or screenshots (or paste with Ctrl+V)')}</div>
-                      </div>
+                      <span className="min-w-0 flex-1 truncate">{L(lang, 'إضافة صورة', 'Add image')}</span>
+                      <kbd className="composer-menu-kbd" dir="ltr">Ctrl+V</kbd>
                     </button>
 
                     <button
@@ -647,10 +659,7 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
                       onClick={() => void handlePickNativeFiles()}
                     >
                       <span className="composer-menu-icon"><FilePlus2 size={12} /></span>
-                      <div className="min-w-0 flex-1">
-                        <div className="font-semibold">{L(lang, 'إضافة ملف', 'Add file')}</div>
-                        <div className="t-2xs text-mute">{L(lang, 'إرفاق أي ملف من جهازك ليقرأه الوكيل ويعمل عليه', 'Attach any file from your device for the agent to read and work on')}</div>
-                      </div>
+                      <span className="min-w-0 flex-1 truncate">{L(lang, 'إضافة ملف', 'Add file')}</span>
                     </button>
 
                     <button
@@ -660,13 +669,10 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
                       onClick={() => void handlePickNativeFolder()}
                     >
                       <span className="composer-menu-icon"><FolderPlus size={12} /></span>
-                      <div className="min-w-0 flex-1">
-                        <div className="font-semibold">{L(lang, 'إضافة مجلد', 'Add folder')}</div>
-                        <div className="t-2xs text-mute">{L(lang, 'توجيه الوكيل للعمل مباشرة على مجلد كامل', 'Point the agent to work directly on a whole folder')}</div>
-                      </div>
+                      <span className="min-w-0 flex-1 truncate">{L(lang, 'إضافة مجلد', 'Add folder')}</span>
                     </button>
 
-                    <div className="my-1 h-px bg-hair/80" />
+                    <div className="composer-menu-sep" />
 
                     <button
                       type="button"
@@ -674,20 +680,26 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
                       className="composer-menu-item"
                       onClick={() => setMenuView('skills')}
                     >
-                      <span className="composer-menu-icon">
-                        <Sparkles size={12} />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 font-semibold">
-                          <span>{L(lang, 'استخدام مهارة', 'Use a skill')}</span>
-                          <span className="badge !h-4 !px-1.5 !text-[9.5px]" data-tone="sky">{skills.length}</span>
-                        </div>
-                        <div className="t-2xs text-mute">{L(lang, 'اختر مهارة أو استخدم صانع المهارات لإنشاء واحدة جديدة', 'Pick a skill or use the skill creator to make a new one')}</div>
-                      </div>
-                      <ChevronLeft size={14} className="shrink-0 text-faint" />
+                      <span className="composer-menu-icon"><Sparkles size={12} /></span>
+                      <span className="min-w-0 flex-1 truncate">{L(lang, 'المهارات', 'Skills')}</span>
+                      <span className="badge !h-4 !px-1.5 !text-[9.5px]" data-tone="sky">{skills.length}</span>
+                      <ChevronLeft size={13} className="shrink-0 text-faint" />
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="composer-menu-item"
+                      disabled={!sessionId}
+                      onClick={() => setMenuView('connectors')}
+                    >
+                      <span className="composer-menu-icon"><Plug size={12} /></span>
+                      <span className="min-w-0 flex-1 truncate">{L(lang, 'الموصلات', 'Connectors')}</span>
+                      <span className="badge !h-4 !px-1.5 !text-[9.5px]" data-tone="sky">{enabledCount}/{connected.length}</span>
+                      <ChevronLeft size={13} className="shrink-0 text-faint" />
                     </button>
                   </div>
-                ) : (
+                ) : menuView === 'skills' ? (
                   <div className="space-y-1">
                     <div className="composer-menu-search">
                       <button
@@ -759,75 +771,63 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
                       <span className="min-w-0 flex-1">{L(lang, 'إدارة المهارات', 'Manage skills')}</span>
                     </button>
                   </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div ref={connectorsWrap} className="relative">
-            <button
-              type="button"
-              className="composer-plus-btn composer-connectors-btn"
-              data-open={connectorsOpen}
-              title={L(lang, 'الموصلات المفعّلة في هذه المحادثة', 'Connectors enabled in this chat')}
-              aria-label={L(lang, 'الموصلات المفعّلة في هذه المحادثة', 'Connectors enabled in this chat')}
-              aria-expanded={connectorsOpen}
-              disabled={!sessionId}
-              onClick={() => {
-                if (connectorsOpen) {
-                  setConnectorsOpen(false)
-                  return
-                }
-                closeMenu()
-                setConnectorsOpen(true)
-              }}
-            >
-              <Plug size={15} />
-              {enabledCount > 0 && <span className="composer-count num">{enabledCount}</span>}
-            </button>
-
-            {connectorsOpen && (
-              <div className="composer-menu int-pick rise" role="dialog" aria-label={L(lang, 'موصلات هذه المحادثة', 'Connectors in this chat')}>
-                <div className="int-pick-head">
-                  <span>{L(lang, 'موصلات هذه المحادثة', 'Connectors in this chat')}</span>
-                  <span className="num">{enabledCount}/{connected.length}</span>
-                </div>
-                <div className="composer-menu-scroll">
-                  {connected.map((c) => {
-                    const on = isConnectorEnabled(sessionConnectors, c.id)
-                    return (
+                ) : (
+                  <div className="space-y-1">
+                    <div className="composer-menu-search">
                       <button
-                        key={c.id}
                         type="button"
-                        role="switch"
-                        aria-checked={on}
-                        className="composer-menu-item int-pick-row"
-                        onClick={() => toggleConnector(c.id)}
+                        onClick={() => setMenuView('main')}
+                        className="composer-menu-back"
+                        aria-label={L(lang, 'رجوع', 'Back')}
+                        title={L(lang, 'رجوع', 'Back')}
                       >
-                        <span className="int-icon" style={{ color: platformAccent(c.id) }}>
-                          <PlatformIcon id={c.id} size={13} />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate font-semibold text-ink">{PLATFORMS[c.id].name[lang]}</span>
-                        <span className="int-switch" data-on={on} aria-hidden><span /></span>
+                        <ChevronLeft size={13} className="rotate-180" />
                       </button>
-                    )
-                  })}
-                  {connected.length === 0 && (
-                    <p className="int-pick-empty">{L(lang, 'لا يوجد موصل متصل بعد.', 'No connector is connected yet.')}</p>
-                  )}
-                </div>
-                <div className="composer-menu-sep" />
-                <button
-                  type="button"
-                  className="composer-menu-item"
-                  onClick={() => {
-                    setConnectorsOpen(false)
-                    useStore.getState().setOverlay('integrations')
-                  }}
-                >
-                  <span className="composer-menu-icon"><Settings2 size={12} /></span>
-                  <span className="min-w-0 flex-1">{L(lang, 'إدارة الموصلات', 'Manage connectors')}</span>
-                </button>
+                      <Plug size={12} className="shrink-0" />
+                      <span className="min-w-0 flex-1 truncate font-semibold text-ink">{L(lang, 'الموصلات', 'Connectors')}</span>
+                      <span className="t-2xs num">{enabledCount}/{connected.length}</span>
+                    </div>
+
+                    <div className="composer-menu-scroll">
+                      {connected.map((c) => {
+                        const on = isConnectorEnabled(sessionConnectors, c.id)
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            role="switch"
+                            aria-checked={on}
+                            className="composer-menu-item int-pick-row"
+                            onClick={() => toggleConnector(c.id)}
+                          >
+                            <span className="int-icon" style={{ color: platformAccent(c.id) }}>
+                              <PlatformIcon id={c.id} size={13} />
+                            </span>
+                            <span className="min-w-0 flex-1 truncate font-semibold text-ink">{PLATFORMS[c.id].name[lang]}</span>
+                            <span className="int-switch" data-on={on} aria-hidden><span /></span>
+                          </button>
+                        )
+                      })}
+                      {connected.length === 0 && (
+                        <p className="int-pick-empty">{L(lang, 'لا يوجد موصل متصل بعد.', 'No connector is connected yet.')}</p>
+                      )}
+                    </div>
+
+                    <div className="composer-menu-sep" />
+
+                    <button
+                      type="button"
+                      className="composer-menu-item"
+                      onClick={() => {
+                        closeMenu()
+                        useStore.getState().setOverlay('integrations')
+                      }}
+                    >
+                      <span className="composer-menu-icon"><Settings2 size={12} /></span>
+                      <span className="min-w-0 flex-1">{L(lang, 'إدارة الموصلات', 'Manage connectors')}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -842,14 +842,40 @@ export default function Composer({ sessionId }: { sessionId: string | null }) {
           </span>
           <span className="flex-1" />
           {usage && usage.window > 0 && (
-            <span className="composer-gauge num" title={L(lang, `استهلاك السياق: ${usage.tokens.toLocaleString()} من ${usage.window.toLocaleString()} رمز`, `Context usage: ${usage.tokens.toLocaleString()} of ${usage.window.toLocaleString()} tokens`)}>
-              {compactNum(usage.tokens)} / {compactNum(usage.window)}
-            </span>
-          )}
-          {usage?.cost != null && usage.cost > 0 && (
-            <span className="composer-gauge num" dir="ltr" title={L(lang, 'التكلفة المتراكمة للجلسة بالدولار وفق سعر النموذج لكل مليون رمز (إدخال/إخراج/كاش)', 'Accumulated session cost in USD based on the model per-million-token price (input/output/cache)')}>
-              {compactUsd(usage.cost)}
-            </span>
+            <div ref={usageWrap} className="relative">
+              <button
+                type="button"
+                className="composer-usage-btn"
+                data-open={usageOpen}
+                title={L(lang, 'استهلاك السياق والتكلفة', 'Context usage and cost')}
+                aria-label={L(lang, 'استهلاك السياق والتكلفة', 'Context usage and cost')}
+                aria-expanded={usageOpen}
+                onClick={() => setUsageOpen((v) => !v)}
+              >
+                <svg viewBox="0 0 20 20" className="composer-usage-ring" aria-hidden>
+                  <circle cx="10" cy="10" r="7.5" className="track" />
+                  <circle cx="10" cy="10" r="7.5" className="fill" pathLength={100} strokeDasharray={`${usagePct} 100`} />
+                </svg>
+              </button>
+              {usageOpen && (
+                <div className="composer-usage-pop rise" role="dialog" aria-label={L(lang, 'تفاصيل الاستهلاك', 'Usage details')}>
+                  <div className="composer-usage-row">
+                    <span>{L(lang, 'السياق', 'Context')}</span>
+                    <span className="num" dir="ltr">{compactNum(usage.tokens)} / {compactNum(usage.window)}</span>
+                  </div>
+                  <div className="composer-usage-row">
+                    <span>{L(lang, 'المستخدم', 'Used')}</span>
+                    <span className="num">{usagePct < 1 && usagePct > 0 ? usagePct.toFixed(1) : Math.round(usagePct)}%</span>
+                  </div>
+                  {usage.cost != null && usage.cost > 0 && (
+                    <div className="composer-usage-row">
+                      <span>{L(lang, 'التكلفة', 'Cost')}</span>
+                      <span className="num" dir="ltr">{compactUsd(usage.cost)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           )}
           {anyRunning && (
             <button className="btn btn-danger h-[var(--sp-8)]! px-[var(--sp-3)]!" onClick={() => void stop()} title={L(lang, 'إيقاف فوري', 'Stop immediately')}>

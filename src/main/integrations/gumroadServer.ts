@@ -250,7 +250,7 @@ async function handle(msg: Record<string, unknown>): Promise<void> {
           title: t.title,
           description: t.description,
           inputSchema: t.inputSchema,
-          annotations: { readOnlyHint: t.readOnly, destructiveHint: false }
+          annotations: { readOnlyHint: t.readOnly, destructiveHint: !t.readOnly }
         }))
       }
     })

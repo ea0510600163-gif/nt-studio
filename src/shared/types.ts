@@ -26,6 +26,9 @@ export interface ProviderPublic {
   models: ModelInfo[]
   hasKey: boolean
   opencode?: boolean
+  headers?: Record<string, string>
+  barePath?: boolean
+  tool?: string
 }
 
 export interface ProviderInput {
@@ -36,6 +39,30 @@ export interface ProviderInput {
   apiStyle: ApiStyle
   models: ModelInfo[]
   opencode?: boolean
+  headers?: Record<string, string>
+  barePath?: boolean
+  tool?: string
+}
+
+export interface LocalAgentModel {
+  id: string
+  name: string
+  free: boolean
+  vision: boolean
+  contextWindow: number
+  maxOutput?: number
+}
+
+export interface LocalAgentInfo {
+  id: string
+  name: string
+  installed: boolean
+  signedIn: boolean
+  account: string | null
+  detail: string | null
+  providerId: string | null
+  linkedModelIds: string[]
+  models: LocalAgentModel[]
 }
 
 export interface ModelRef {
@@ -240,7 +267,7 @@ export type AgentEvent =
   | { t: 'thinking_start'; sessionId: string; id: string; __seq?: number }
   | { t: 'thinking_delta'; sessionId: string; id: string; text: string; __seq?: number }
   | { t: 'thinking_reset'; sessionId: string; __seq?: number }
-  | { t: 'assistant_done'; sessionId: string; __seq?: number }
+  | { t: 'assistant_done'; sessionId: string; text?: string; __seq?: number }
   | { t: 'tool_pending'; sessionId: string; callId: string; name: string; __seq?: number }
   | { t: 'tool_start'; sessionId: string; callId: string; name: string; input: unknown; __seq?: number }
   | { t: 'tool_progress'; sessionId: string; callId: string; output: string; __seq?: number }
@@ -257,6 +284,7 @@ export type AgentEvent =
     }
   | { t: 'plan'; sessionId: string; items: TodoItem[]; __seq?: number }
   | { t: 'project_bound'; sessionId: string; project: ProjectInfo; __seq?: number }
+  | { t: 'ask_answered'; sessionId: string; askId: string; value: string; __seq?: number }
   | { t: 'ask'; sessionId: string; askId: string; question: string; options?: string[]; __seq?: number }
   | { t: 'notice'; sessionId: string; level: 'info' | 'warn' | 'error'; text: string; __seq?: number }
   | { t: 'usage'; sessionId: string; contextTokens: number; contextWindow: number; step: number; cost?: number; __seq?: number }
@@ -295,6 +323,9 @@ export interface ComputerPlanStep {
   state: 'done' | 'active' | 'pending'
 }
 
+export const ROBOT_POSES = ['hero', 'camera', 'pointer', 'pen', 'keyboard', 'search', 'thinking', 'monitor', 'globe', 'folder', 'checklist', 'wrench'] as const
+export type RobotPoseName = typeof ROBOT_POSES[number]
+
 export interface ComputerActionTrace {
   id: string
   kind: string
@@ -310,6 +341,7 @@ export interface ComputerActionTrace {
   detail?: string
   hitRole?: string
   hitName?: string
+  pose?: RobotPoseName
   ms?: number
   ts: number
   changedScreen?: boolean
@@ -351,12 +383,29 @@ export interface ComputerState {
   ownerSessionId?: string | null
 }
 
-export interface HudPayload {
+export interface HudMotion {
+  centerX: number
+  panelBelow: boolean
+  lean: number
+  speed: number
+  look: { x: number; y: number }
+}
+
+export interface HudPayload extends HudMotion {
   status: ComputerAgentStatus
   thought: string
+  activity: string
+  message: string
+  turn: number
   stuck: boolean
   lang: Lang
   expanded: boolean
+  tool: string
+  action: { kind: string; pose: RobotPoseName | '' } | null
+  askId: string
+  enter: boolean
+  desktopActive: boolean
+  windowTitle: string
 }
 
 export const POINTER_ACTIONS: ReadonlySet<string> = new Set([

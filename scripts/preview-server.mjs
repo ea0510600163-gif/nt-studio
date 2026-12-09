@@ -1,8 +1,9 @@
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
-import { extname, join, normalize } from 'node:path'
+import { extname, join, normalize, sep } from 'node:path'
 
 const root = normalize(process.argv[2] || '.')
+const rootWithSep = root.endsWith(sep) ? root : root + sep
 const port = Number(process.argv[3] || 4173)
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -25,7 +26,7 @@ createServer(async (req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname)
     if (p.endsWith('/')) p += 'index.html'
     const file = normalize(join(root, p))
-    if (!file.startsWith(root)) {
+    if (file !== root && !file.startsWith(rootWithSep)) {
       res.writeHead(403).end()
       return
     }

@@ -76,44 +76,58 @@ function tempStartMenu() {
   return { base, systemMenu, userMenu, localPrograms }
 }
 
-test('findStartMenuShortcut: استعلام فارغ يُرجع null', () => {
-  assert.equal(findStartMenuShortcut(''), null)
-  assert.equal(findStartMenuShortcut('   '), null)
+test('findStartMenuShortcut: استعلام فارغ يُرجع null', async () => {
+  assert.equal(await findStartMenuShortcut(''), null)
+  assert.equal(await findStartMenuShortcut('   '), null)
 })
 
-test('findStartMenuShortcut: لا مجلدات → null', () => {
+test('findStartMenuShortcut: لا مجلدات → null', async () => {
   const base = mkdtempSync(join(tmpdir(), 'nt-applaunch-empty-'))
   const restore = startMenu(base, base, base)
   try {
-    assert.equal(findStartMenuShortcut('notepad'), null)
+    assert.equal(await findStartMenuShortcut('notepad'), null)
   } finally {
     restore()
     rmSync(base, { recursive: true, force: true })
   }
 })
 
-test('findStartMenuShortcut: المطابقة التامة تفوز على الجزئية', () => {
+test('findStartMenuShortcut: المطابقة التامة تفوز على الجزئية', async () => {
   const t = tempStartMenu()
   const restore = startMenu(join(t.base, 'ProgramData'), join(t.base, 'Roaming'), join(t.base, 'Local'))
   try {
     writeFileSync(join(t.systemMenu, 'note pad.lnk'), 'x')
     writeFileSync(join(t.systemMenu, 'notepad.lnk'), 'x')
-    assert.equal(findStartMenuShortcut('notepad'), join(t.systemMenu, 'notepad.lnk'))
+    assert.equal(await findStartMenuShortcut('notepad'), join(t.systemMenu, 'notepad.lnk'))
   } finally {
     restore()
     rmSync(t.base, { recursive: true, force: true })
   }
 })
 
-test('findStartMenuShortcut: تطابق البادئة والاحتواء وملفات exe', () => {
+test('findStartMenuShortcut: تطابق البادئة والاحتواء وملفات exe', async () => {
   const t = tempStartMenu()
   const restore = startMenu(join(t.base, 'ProgramData'), join(t.base, 'Roaming'), join(t.base, 'Local'))
   try {
     writeFileSync(join(t.userMenu, 'paint studio.lnk'), 'x')
-    assert.equal(findStartMenuShortcut('paint'), join(t.userMenu, 'paint studio.lnk'))
+    assert.equal(await findStartMenuShortcut('paint'), join(t.userMenu, 'paint studio.lnk'))
     writeFileSync(join(t.localPrograms, 'my tool.exe'), 'x')
-    assert.equal(findStartMenuShortcut('tool'), join(t.localPrograms, 'my tool.exe'))
-    assert.equal(findStartMenuShortcut('my'), join(t.localPrograms, 'my tool.exe'))
+    assert.equal(await findStartMenuShortcut('tool'), join(t.localPrograms, 'my tool.exe'))
+    assert.equal(await findStartMenuShortcut('my'), join(t.localPrograms, 'my tool.exe'))
+  } finally {
+    restore()
+    rmSync(t.base, { recursive: true, force: true })
+  }
+})
+
+test('findStartMenuShortcut: mspaint يطابق اختصار Paint واسم exe بلا لاحقة', async () => {
+  const t = tempStartMenu()
+  const restore = startMenu(join(t.base, 'ProgramData'), join(t.base, 'Roaming'), join(t.base, 'Local'))
+  try {
+    writeFileSync(join(t.systemMenu, 'Paint.lnk'), 'x')
+    assert.equal(await findStartMenuShortcut('mspaint'), join(t.systemMenu, 'Paint.lnk'))
+    assert.equal(await findStartMenuShortcut('mspaint.exe'), join(t.systemMenu, 'Paint.lnk'))
+    assert.equal(await findStartMenuShortcut('paint.exe'), join(t.systemMenu, 'Paint.lnk'))
   } finally {
     restore()
     rmSync(t.base, { recursive: true, force: true })

@@ -183,7 +183,7 @@ begin
     select t.user_id into v_owner
       from public.billing_checkout_tickets t
       join auth.users u on u.id = t.user_id
-     where t.id = v_ticket and t.plan_id = v_plan.id
+     where t.id = v_ticket and t.plan_id = v_plan.id and t.email = v_email
        and (t.sale_id is null or t.sale_id = v_sale)
        and v_paid between t.expires_at - interval '35 minutes' and t.expires_at
        and u.email_confirmed_at is not null and u.is_anonymous = false

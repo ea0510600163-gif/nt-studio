@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { authHeaders, endpointUrl, isAzureOpenAi, normalizeBase } from '../src/shared/endpoint.ts'
+import { authHeaders, endpointUrl, isAzureOpenAi, isMadarEndpoint, normalizeBase } from '../src/shared/endpoint.ts'
+import { MADAR_ENDPOINT } from '../src/shared/accountService.ts'
 
 test('normalizeBase يقبل الجذر و/v1 ويجرّد عملية كاملة ملصوقة', () => {
   assert.equal(normalizeBase('https://api.openai.com'), 'https://api.openai.com')
@@ -36,6 +37,13 @@ test('قوائم النماذج وResponses تستخدم نفس الأساس ا�
   assert.equal(endpointUrl('https://api.openai.com/v1', 'responses', 'responses'), 'https://api.openai.com/v1/responses')
 })
 
+test('المسار الجذري (bare) يلغي إضافة /v1 عند الجذر وبعده', () => {
+  assert.equal(endpointUrl('http://127.0.0.1:8899', 'openai', 'chat', true), 'http://127.0.0.1:8899/chat/completions')
+  assert.equal(endpointUrl('http://127.0.0.1:8899', 'openai', 'models', true), 'http://127.0.0.1:8899/models')
+  assert.equal(endpointUrl('http://127.0.0.1:8899/gw', 'anthropic', 'messages', true), 'http://127.0.0.1:8899/gw/messages')
+  assert.equal(endpointUrl('http://127.0.0.1:8899', 'openai', 'chat'), 'http://127.0.0.1:8899/v1/chat/completions')
+})
+
 test('Azure: api-version تلقائي وترويسة api-key', () => {
   const base = 'https://res.openai.azure.com/openai/deployments/dep'
   assert.equal(isAzureOpenAi(base), true)
@@ -43,6 +51,12 @@ test('Azure: api-version تلقائي وترويسة api-key', () => {
   const withVersion = `${base}?api-version=2025-01-01-preview`
   assert.equal(endpointUrl(withVersion, 'openai', 'chat'), 'https://res.openai.azure.com/openai/deployments/dep/chat/completions?api-version=2025-01-01-preview')
   assert.deepEqual(authHeaders('openai', base, 'k'), { 'api-key': 'k' })
+})
+
+test('Madar يستخدم مسار Edge Function المباشر ولا يضيف /v1/chat/completions', () => {
+  assert.equal(isMadarEndpoint(MADAR_ENDPOINT), true)
+  assert.equal(endpointUrl(MADAR_ENDPOINT, 'openai', 'chat'), MADAR_ENDPOINT)
+  assert.equal(endpointUrl(MADAR_ENDPOINT, 'openai', 'models'), MADAR_ENDPOINT)
 })
 
 test('الترويسات: Bearer للعادي وx-api-key لأنثروبيك وبلا مفتاح لا ترويسة', () => {

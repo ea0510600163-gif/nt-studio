@@ -3,6 +3,7 @@ import type { WorkspaceLayout } from './WorkspaceRail'
 import type { SessionMode } from '@shared/types'
 import { useEffect, useState } from 'react'
 import { useLang } from '@/lib/i18n'
+import AccountChip from './AccountChip'
 
 
 function WindowControls() {
@@ -14,7 +15,7 @@ function WindowControls() {
   }, [])
   const minimizeLabel = lang === 'ar' ? 'تصغير' : 'Minimize'
   const maximizeLabel = max ? (lang === 'ar' ? 'استعادة' : 'Restore') : lang === 'ar' ? 'تكبير' : 'Maximize'
-  const closeLabel = lang === 'ar' ? 'إغلاق' : 'Close'
+  const closeLabel = lang === 'ar' ? 'إغلاق إلى روبوت سطح المكتب' : 'Close to desktop robot'
   return (
     <div className="no-drag flex h-full items-stretch">
       <button className="win-btn" title={minimizeLabel} aria-label={minimizeLabel} onClick={() => void window.nt.window.minimize()}><Minus size={15} /></button>
@@ -58,6 +59,7 @@ export default function TopBar({ layout, onLayout, mode, onMode }: { layout: Wor
         ))}
       </div>
       <span className="flex-1" />
+      <AccountChip />
       <WindowControls />
     </header>
   )

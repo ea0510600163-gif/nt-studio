@@ -1,154 +1,216 @@
-import { useEffect, useRef, useState } from 'react'
-import { Bot, GripHorizontal, Hand, Maximize2, Pause, Play, ShieldAlert, Square } from 'lucide-react'
-import type { ComputerAgentStatus, HudPayload } from '@shared/types'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { Bot, ChevronDown, ChevronUp, EyeOff, Hand, Maximize2, Pause, Play, Power, Send, Settings, Square } from 'lucide-react'
+import type { HudMotion, HudPayload } from '@shared/types'
 import { statusMeta } from '@/lib/computerUi'
 import { L } from '@/lib/lang'
+import { ROBOT_DIRECTIONAL, ROBOT_POSE_IMAGES, robotPose } from '@/lib/robotPoses'
+import { toolMeta } from '@/lib/toolMeta'
 
-const STATUS_VOICE: Record<ComputerAgentStatus, { ar: string; en: string }> = {
-  idle: { ar: 'جاهز', en: 'Ready' },
-  thinking: { ar: 'أفكر…', en: 'Thinking…' },
-  acting: { ar: 'أنفّذ الآن…', en: 'Acting…' },
-  waiting: { ar: 'بانتظار تأكيدك…', en: 'Waiting for you…' },
-  paused: { ar: 'متوقف مؤقتاً', en: 'Paused' },
-  takeover: { ar: 'الجهاز بين يديك', en: 'You have control' },
-  done: { ar: 'تمّت المهمة', en: 'Task done' },
-  error: { ar: 'حدث خطأ', en: 'Something went wrong' }
+const hud = window.nt.hud
+const LIMIT = 96
+
+function chime(question: boolean) {
+  const audio = new AudioContext()
+  const notes = question ? [622, 830] : [523, 659, 784]
+  notes.forEach((hz, i) => {
+    const osc = audio.createOscillator()
+    const gain = audio.createGain()
+    const at = audio.currentTime + i * 0.105
+    osc.frequency.value = hz
+    gain.gain.setValueAtTime(0.0001, at)
+    gain.gain.exponentialRampToValueAtTime(0.055, at + 0.012)
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.22)
+    osc.connect(gain).connect(audio.destination)
+    osc.start(at)
+    osc.stop(at + 0.23)
+    if (i === notes.length - 1) osc.onended = () => { void audio.close() }
+  })
 }
 
-const INTERACTIVE = '.pet-toggle, .pet-menu'
+function Speech({ text, askId, lang }: { text: string; askId: string; lang: HudPayload['lang'] }) {
+  const [revealed, setRevealed] = useState(0)
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+  const cursor = useRef(0)
+  const previous = useRef('')
+  const target = open ? text.length : Math.min(LIMIT, text.length)
+  useEffect(() => {
+    if (!text.startsWith(previous.current)) cursor.current = 0
+    previous.current = text
+    const advance = () => {
+      cursor.current = Math.min(target, cursor.current + Math.max(3, Math.ceil((target - cursor.current) / 8)))
+      setRevealed(cursor.current)
+    }
+    advance()
+    if (cursor.current >= target) return
+    const timer = window.setInterval(() => {
+      advance()
+      if (cursor.current >= target) window.clearInterval(timer)
+    }, 30)
+    return () => window.clearInterval(timer)
+  }, [text, target])
+
+  const answer = async (event: FormEvent) => {
+    event.preventDefault()
+    if (sending || !draft.trim()) return
+    setSending(true)
+    setError('')
+    try {
+      await hud.answer(askId, draft.trim())
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+      setSending(false)
+    }
+  }
+  const t = (ar: string, en: string) => L(lang, ar, en)
+  return <>
+    <div className="pet-message">
+      <p dir="auto" data-open={open}>{text.slice(0, revealed)}{!open && revealed === LIMIT && text.length > LIMIT ? '…' : ''}</p>
+      {text.length > LIMIT && <button className="pet-expand" aria-expanded={open}
+        aria-label={open ? t('طي الرد', 'Collapse reply') : t('عرض الرد كاملاً', 'Read full reply')}
+        onClick={() => setOpen(!open)}>{open ? <ChevronUp /> : <ChevronDown />}</button>}
+    </div>
+    {askId && <form className="pet-reply" onSubmit={answer}>
+      <input dir="auto" autoFocus value={draft} onChange={e => setDraft(e.target.value)}
+        aria-label={t('إجابتك', 'Your answer')} placeholder={t('اكتب إجابتك…', 'Type your answer…')} />
+      <button className="pet-send" disabled={sending || !draft.trim()} aria-label={t('إرسال', 'Send')}><Send /></button>
+    </form>}
+    {error && <p role="alert">{error}</p>}
+  </>
+}
+
+function applyMotion(motion: HudMotion) {
+  const root = document.documentElement
+  root.dataset.panelBelow = String(motion.panelBelow)
+  root.style.setProperty('--pet-center', motion.centerX + 'px')
+  root.style.setProperty('--pet-lean', motion.lean + 'deg')
+  root.style.setProperty('--pet-speed', String(motion.speed))
+  root.style.setProperty('--pet-look-x', String(motion.look.x))
+  root.style.setProperty('--pet-face', motion.look.x < 0 ? '-1' : '1')
+}
 
 export default function HudOverlay() {
   const [payload, setPayload] = useState<HudPayload | null>(null)
-  const interactive = useRef(false)
-
+  const panel = useRef<HTMLDivElement>(null)
+  const dragging = useRef(false)
+  const lastSignal = useRef('')
   useEffect(() => {
-    let active = true
-    const apply = (value: HudPayload | null) => {
-      if (!active || !value) return
+    let live = true
+    let received = false
+    const apply = (value: HudPayload) => {
+      applyMotion(value)
       document.documentElement.lang = value.lang
       document.documentElement.dir = value.lang === 'ar' ? 'rtl' : 'ltr'
       setPayload(value)
     }
-    const off = window.nt.on<HudPayload>('computer:hud', apply)
-    void window.nt.hud.payload().then(apply).catch(() => {})
+    const off = window.nt.on<HudPayload>('computer:hud', value => { received = true; apply(value) })
+    const offMotion = window.nt.on<HudMotion>('computer:hudMotion', applyMotion)
+    void hud.payload().then(value => { if (live && !received && value) apply(value) })
+    return () => { live = false; off(); offMotion() }
+  }, [])
+  const ready = !!payload
+  useLayoutEffect(() => {
+    const element = panel.current
+    if (!element) return
+    const resize = () => { void hud.setPanelHeight(element.offsetHeight) }
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [ready])
+  useEffect(() => {
+    let hovered = false
+    const hit = (next: boolean) => {
+      if (next === hovered) return
+      hovered = next
+      void hud.setInteractive(next)
+    }
+    const move = (e: MouseEvent) => hit(dragging.current || !!document.elementFromPoint(e.clientX, e.clientY)?.closest('button, .pet-glass'))
+    const leave = () => { if (!dragging.current) hit(false) }
+    const release = () => {
+      if (dragging.current) { dragging.current = false; void hud.dragEnd() }
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('blur', release)
+    document.addEventListener('mouseleave', leave)
     return () => {
-      active = false
-      off()
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('blur', release)
+      document.removeEventListener('mouseleave', leave)
+      release()
+      hit(false)
     }
   }, [])
-
+  const signal = payload?.askId || (payload?.status === 'done' ? 'done-' + payload.turn : '')
   useEffect(() => {
-    const setInteractive = (value: boolean) => {
-      if (interactive.current === value) return
-      interactive.current = value
-      void window.nt.hud.setInteractive(value).catch(() => {})
-    }
-    const onMove = (event: MouseEvent) => {
-      const target = document.elementFromPoint(event.clientX, event.clientY)
-      setInteractive(!!target?.closest(INTERACTIVE))
-    }
-    const onLeave = () => setInteractive(false)
-    window.addEventListener('mousemove', onMove)
-    document.addEventListener('mouseleave', onLeave)
-    return () => {
-      window.removeEventListener('mousemove', onMove)
-      document.removeEventListener('mouseleave', onLeave)
-      setInteractive(false)
-    }
-  }, [])
-
-  const status = payload?.status ?? 'idle'
-  const lang = payload?.lang ?? 'ar'
-  const thought = payload?.thought ?? ''
-  const expanded = payload?.expanded ?? false
-  const voice = STATUS_VOICE[status]
-  const speechText = thought || L(lang, voice.ar, voice.en)
-  const speaking = !expanded && (!!thought || status !== 'idle')
-
-  useEffect(() => {
-    void window.nt.hud.setSpeech(speaking).catch(() => {})
-  }, [speaking])
+    if (signal && lastSignal.current !== signal) chime(!!payload?.askId)
+    lastSignal.current = signal
+  }, [signal, payload?.askId])
 
   if (!payload) return null
-  const { stuck } = payload
+  const { lang, status, action, expanded, askId } = payload
   const t = (ar: string, en: string) => L(lang, ar, en)
+  const meta = payload.tool ? toolMeta(payload.tool, {}, lang) : null
+  const desktopTool = ['computer', 'progress'].includes(payload.tool) || !payload.tool
+  const pose = payload.enter ? 'hero' : robotPose({
+    status, actionKind: desktopTool ? action?.kind : undefined, actionPose: desktopTool ? action?.pose : undefined, toolCat: meta?.cat
+  })
   const statusLabel = statusMeta(status, lang).label
+  const text = payload.message || (meta && !desktopTool ? meta.label : payload.activity || payload.thought || statusLabel)
   const paused = status === 'paused'
   const takeover = status === 'takeover'
-  const toggleLabel = expanded ? t('طيّ أدوات التحكم', 'Collapse controls') : t('فتح أدوات التحكم', 'Open controls')
   const controls = [
-    { action: paused ? 'resume' : 'pause', icon: paused ? Play : Pause, label: paused ? t('استئناف', 'Resume') : t('إيقاف مؤقت', 'Pause'), disabled: takeover },
-    { action: takeover ? 'return' : 'takeover', icon: takeover ? Bot : Hand, label: takeover ? t('إعادة التحكم للوكيل', 'Return control to agent') : t('استلام التحكم', 'Take over') },
-    { action: 'restore_studio', icon: Maximize2, label: t('استعادة الاستوديو', 'Restore Studio') },
-    { action: 'stop', icon: Square, label: t('إيقاف', 'Stop') }
+    { action: paused ? 'resume' : 'pause', icon: paused ? Play : Pause, label: paused ? t('استئناف', 'Resume') : t('إيقاف مؤقت', 'Pause'), disabled: !payload.desktopActive || takeover },
+    { action: takeover ? 'return' : 'takeover', icon: takeover ? Bot : Hand, label: takeover ? t('إعادة التحكم', 'Return control') : t('استلام التحكم', 'Take over'), disabled: !payload.desktopActive },
+    { action: 'restore_studio', icon: Maximize2, label: t('فتح الاستوديو', 'Open Studio'), disabled: false },
+    { action: 'stop', icon: Square, label: t('إيقاف', 'Stop'), disabled: !payload.desktopActive }
   ] as const
-
-  return (
-    <main className="desktop-pet" data-status={status} data-speaking={speaking}>
-      {expanded && (
-        <section className="pet-menu" id="pet-controls" aria-label={t('أدوات التحكم', 'Desktop controls')}>
-          <header className="pet-menu-header drag">
-            <span className="pet-status">{statusLabel}</span>
-            {stuck && <span title={t('الوكيل يكرّر الإجراء', 'The agent is repeating an action')}><ShieldAlert size={14} /></span>}
-            <GripHorizontal className="pet-grip" size={16} aria-hidden="true" />
-          </header>
-          {thought && <p className="pet-thought" dir="auto" title={thought}>{thought}</p>}
-          <div className="pet-actions">
-            {controls.map(({ action, icon: Icon, label, ...options }) => (
-              <button
-                key={action}
-                type="button"
-                className="icon-btn"
-                data-action={action}
-                title={label}
-                aria-label={label}
-                disabled={'disabled' in options && options.disabled}
-                onClick={() => void window.nt.hud.control(action).catch(() => {})}
-              >
-                <Icon size={16} aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-      {speaking && (
-        <aside className="pet-speech" key={speechText} aria-live="polite">
-          <span className="pet-speech-aura" aria-hidden="true" />
-          <p className="pet-speech-text" dir="auto">{speechText}</p>
-          {status === 'thinking' && (
-            <span className="pet-dots" aria-hidden="true"><i /><i /><i /></span>
-          )}
-        </aside>
-      )}
-      <button
-        className="pet-toggle"
-        type="button"
-        title={statusLabel + ' · ' + toggleLabel}
-        aria-label={statusLabel + ' · ' + toggleLabel}
-        aria-expanded={expanded}
-        aria-controls={expanded ? 'pet-controls' : undefined}
-        onClick={() => void window.nt.hud.setExpanded(!expanded).catch(() => {})}
-      >
-        <span className="pet-aura" aria-hidden="true" />
-        <span className="pet-floor" aria-hidden="true" />
-        <span className="pet-robot" aria-hidden="true">
-          <span className="pet-head">
-            <span className="pet-antenna" />
-            <span className="pet-ear pet-ear-left" />
-            <span className="pet-ear pet-ear-right" />
-            <span className="pet-shell" />
-            <span className="pet-visor">
-              <span className="pet-eyes"><i /><i /></span>
-              <span className="pet-smile" />
-            </span>
-          </span>
-          <span className="pet-torso"><i /></span>
-          <span className="pet-arm pet-arm-left" />
-          <span className="pet-arm pet-arm-right" />
-          <span className="pet-foot pet-foot-left" />
-          <span className="pet-foot pet-foot-right" />
-        </span>
+  const release = () => {
+    if (!dragging.current) return
+    dragging.current = false
+    void hud.dragEnd()
+  }
+  return <main className="desktop-pet" data-status={status} data-enter={payload.enter || undefined} data-pose={pose}>
+    <div ref={panel} className="pet-panel">
+      {expanded && <nav className="pet-glass pet-menu" aria-label={t('أدوات الروبوت', 'Robot controls')}>
+        {controls.map(({ action: command, icon: Icon, label, disabled }) =>
+          <button key={command} disabled={disabled} title={label} aria-label={label}
+            data-action={command} onClick={() => void hud.control(command)}><Icon /></button>)}
+        <button className="pet-hide" title={t('إخفاء لدقيقة', 'Hide for a minute')} aria-label={t('إخفاء لدقيقة', 'Hide for a minute')} onClick={() => void hud.hide()}><EyeOff /></button>
+        <button title={t('إنهاء التطبيق', 'Quit application')} aria-label={t('إنهاء التطبيق', 'Quit application')} onClick={() => void hud.quit()}><Power /></button>
+      </nav>}
+      {(askId || payload.message || status !== 'idle') && <aside hidden={expanded} className="pet-glass pet-speech" aria-label={statusLabel}>
+        <div className="pet-tech" aria-hidden="true">
+          <span className="pet-live" data-on={status === 'acting' || status === 'thinking' || status === 'waiting' || undefined} />
+          <span dir="ltr">{status.toUpperCase()}{payload.tool ? ` · ${payload.tool}` : ''}</span>
+          {payload.windowTitle && <span className="pet-tech-win" dir="auto">«{payload.windowTitle.slice(0, 36)}»</span>}
+        </div>
+        <Speech key={askId || payload.turn} text={text} askId={askId} lang={lang} />
+      </aside>}
+    </div>
+    <div className="pet-body">
+      <button className="pet-gear" aria-expanded={expanded} title={t('أدوات الروبوت', 'Robot controls')}
+        aria-label={t('أدوات الروبوت', 'Robot controls')} onClick={() => void hud.setExpanded(!expanded)}><Settings /></button>
+      <button className="pet-toggle" aria-label={t('اسحب الروبوت', 'Drag robot')} title={statusLabel}
+        onPointerDown={e => {
+          if (e.button !== 0) return
+          dragging.current = true
+          e.currentTarget.setPointerCapture(e.pointerId)
+          void hud.dragStart(e.screenX, e.screenY)
+        }}
+        onPointerMove={e => { if (dragging.current) void hud.dragMove(e.screenX, e.screenY) }}
+        onPointerUp={release} onLostPointerCapture={release} onPointerCancel={release}>
+        <span className="pet-aura" />
+        <span className="pet-reticle" />
+        {action && <span key={`${action.kind}|${action.pose}`} className="pet-pulse" />}
+        {pose === 'camera' && <span key={`flash|${action?.kind}|${action?.pose}`} className="pet-flash" />}
+        <span className="pet-underglow" />
+        <span className="pet-sprite-wrap"><span className="pet-tilt">
+          <img className="pet-sprite" data-directional={ROBOT_DIRECTIONAL.has(pose)} draggable={false} alt="" src={ROBOT_POSE_IMAGES[pose]} />
+        </span></span>
       </button>
-    </main>
-  )
+    </div>
+  </main>
 }

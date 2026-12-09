@@ -1,16 +1,23 @@
 import { shell } from 'electron'
+import { ROBOT_POSES, type RobotPoseName } from '@shared/types'
 import { externalUrlVerdict } from '../util/externalUrl'
 import { desktopController, type ComputerStepInput } from '../desktop/controller'
 import { sleep } from '../util/index'
-import { Tool, fail, ok, schema } from './types'
+import { Tool, fail, ok, schema, type ToolContext } from './types'
+
+const poseProperty = {
+  type: 'string',
+  enum: [...ROBOT_POSES],
+  description: 'Robot pose displayed during this action'
+}
 
 export const computerTools: Tool[] = [
   {
     name: 'computer',
     phase: 'acting',
     description:
-      'Operate the real Windows desktop. When the model supports vision, the result includes a fresh screenshot: the physical screen scaled uniformly to the image size listed in ENVIRONMENT, with a visible cursor crosshair at (cursorX, cursorY) and 100px ruler ticks along the top/left edges. ' +
-      'Actions: screenshot, inspect_ui (list interactive UI Automation elements of the active window with exact coordinates), left/double/triple/right/middle click, mouse_move, left_click_drag, left_mouse_down/up, type (Unicode text with optional clear and submit), key/hold_key, scroll, wait, cursor_position, zoom (enlarged region crop listing its interactive elements), batch (sequential steps in one call), clipboard_read, clipboard_write. ' +
+      'Operate the real Windows desktop. Results include a fresh screenshot (physical screen scaled to the ENVIRONMENT image size, cursor crosshair + 100px rulers). ' +
+      'Actions: screenshot, inspect_ui (list interactive UI Automation elements of the active window with exact coordinates), left/double/triple/right/middle click, mouse_move, left_click_drag, left_mouse_down/up, type (Unicode text with optional clear and submit), key/hold_key, scroll, wait, cursor_position, zoom (enlarged region crop listing its interactive elements), batch (sequential steps in one call), clipboard_read, clipboard_write, open_app (launch any Windows application by name/alias/path, e.g. Paint), open_url, focus_window, list_windows, minimize_studio, restore_studio. ' +
       'target:"visible element label" resolves the element through Windows UI Automation; coordinate:[x,y] refers to the screenshot pixel space.',
     schema: schema(
       {
@@ -19,13 +26,16 @@ export const computerTools: Tool[] = [
           enum: [
             'screenshot',
             'inspect_ui',
+            'ui_map',
             'left_click',
+            'click',
             'double_click',
             'triple_click',
             'right_click',
             'middle_click',
             'mouse_move',
             'left_click_drag',
+            'drag',
             'left_mouse_down',
             'left_mouse_up',
             'type',
@@ -37,7 +47,13 @@ export const computerTools: Tool[] = [
             'zoom',
             'batch',
             'clipboard_read',
-            'clipboard_write'
+            'clipboard_write',
+            'open_app',
+            'open_url',
+            'focus_window',
+            'list_windows',
+            'minimize_studio',
+            'restore_studio'
           ],
           description: 'Desktop action to perform'
         },
@@ -48,7 +64,7 @@ export const computerTools: Tool[] = [
         },
         target: {
           type: 'string',
-          description: 'Optional UI element label/name to target directly via Windows UI Automation with 100% precision. Can be used alone or alongside coordinate:[x,y] as fallback.'
+          description: 'Optional UI element label/name to target directly via Windows UI Automation using its accessible name. Can be used alone or alongside coordinate:[x,y] as fallback.'
         },
         window: {
           type: 'string',
@@ -121,6 +137,32 @@ export const computerTools: Tool[] = [
         thought: {
           type: 'string',
           description: 'Short status line shown to the user in the HUD while this action runs'
+        },
+        pose: poseProperty,
+        app: {
+          type: 'string',
+          description: 'For open_app: Application name or executable path (e.g. "mspaint", "الرسام", "photoshop", "figma", "notepad", "chrome", "calc", "explorer")'
+        },
+        url: {
+          type: 'string',
+          description: 'For open_url: full http(s) link to open directly in the default browser'
+        },
+        args: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional command-line arguments for open_app'
+        },
+        window_title: {
+          type: 'string',
+          description: 'For focus_window: Partial window title or process name to bring to front'
+        },
+        maximize: {
+          type: 'boolean',
+          description: 'Maximize the target window when focusing it'
+        },
+        minimize_studio: {
+          type: 'boolean',
+          description: 'Minimize NT Studio into the floating desktop mini-HUD so the desktop is unobstructed (default: true)'
         }
       },
       ['action']
@@ -129,11 +171,16 @@ export const computerTools: Tool[] = [
       const conflict = desktopController.startSession(ctx.sessionId)
       if (conflict) return fail(conflict)
       await desktopController.waitWhilePaused(ctx.signal)
+      const act = String(i.action)
+      if (['open_app', 'open_url', 'focus_window', 'list_windows', 'minimize_studio', 'restore_studio'].includes(act)) {
+        return runAppAction(i, ctx, act)
+      }
 
       try {
         const res = await desktopController.executeComputerAction(
           {
             action: String(i.action),
+            pose: i.pose,
             coordinate: Array.isArray(i.coordinate) ? [Number(i.coordinate[0]), Number(i.coordinate[1])] : undefined,
             start_coordinate: Array.isArray(i.start_coordinate)
               ? [Number(i.start_coordinate[0]), Number(i.start_coordinate[1])]
@@ -177,60 +224,82 @@ export const computerTools: Tool[] = [
       }
     }
   },
+
   {
-    name: 'desktop_app',
-    phase: 'acting',
+    name: 'progress',
     description:
-      'Launch any Windows application (design apps, browsers, editors, Paint, Notepad, Calculator, Explorer, etc.), open URLs in the default browser, list open desktop windows, focus/maximize a specific window, or minimize/restore the NT Studio window.',
+      'Update the task checklist shown in the floating HUD: the plan step titles and which indexes are completed.',
     schema: schema(
       {
-        action: {
-          type: 'string',
-          enum: ['open_app', 'open_url', 'focus_window', 'list_windows', 'minimize_studio', 'restore_studio'],
-          description: 'Application or window management action'
-        },
-        app: {
-          type: 'string',
-          description: 'For open_app: Application name or executable path (e.g. "mspaint", "الرسام", "photoshop", "figma", "notepad", "chrome", "calc", "explorer")'
-        },
-        url: {
-          type: 'string',
-          description: 'For open_url: full http(s) link to open directly in the default browser'
-        },
-        args: {
+        plan: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Optional command-line arguments for open_app'
+          description: 'Short plan step titles'
         },
-        window_title: {
-          type: 'string',
-          description: 'For focus_window: Partial window title or process name to bring to front'
+        done: {
+          type: 'array',
+          items: { type: 'number' },
+          description: '0-based indexes of completed steps'
         },
-        maximize: {
-          type: 'boolean',
-          description: 'Maximize the target window when focusing it'
-        },
-        minimize_studio: {
-          type: 'boolean',
-          description: 'Minimize NT Studio into the floating desktop mini-HUD so the desktop is unobstructed (default: true)'
-        },
-        thought: {
-          type: 'string',
-          description: 'Short status line shown to the user in the HUD while this action runs'
-        }
+        pose: poseProperty
       },
-      ['action']
+      ['plan', 'done']
     ),
     async run(i, ctx) {
-      const conflict = desktopController.startSession(ctx.sessionId)
+      const conflict = desktopController.controlConflict(ctx.sessionId)
       if (conflict) return fail(conflict)
-      await desktopController.waitWhilePaused(ctx.signal)
-      if (i.thought) desktopController.setThought(String(i.thought))
-      desktopController.setStatus('acting')
+      const rawPlan: string[] = Array.isArray(i.plan) ? i.plan.map((s: unknown) => String(s).trim()).filter(Boolean) : []
+      const rawDone: number[] = Array.isArray(i.done)
+        ? i.done.map((n: unknown) => Number(n)).filter((n: number) => !isNaN(n))
+        : []
+      if (!rawPlan.length) return fail('أرسل مصفوفة plan تحتوي خطوات العمل.')
 
-      const act = String(i.action)
-      const minStudio = i.minimize_studio !== false
+      if (i.pose) desktopController.setPose(i.pose as RobotPoseName)
+      desktopController.updatePlan(rawPlan, rawDone)
 
+      const doneSet = new Set(rawDone)
+      let doingAssigned = false
+      const todoItems = rawPlan.map((text: string, idx: number) => {
+        const isDone = doneSet.has(idx)
+        const status = isDone
+          ? ('done' as const)
+          : !doingAssigned
+            ? ((doingAssigned = true), ('doing' as const))
+            : ('pending' as const)
+        return { id: String(idx + 1), text, status }
+      })
+      ctx.setPlan(todoItems)
+
+      return ok(`حُدّثت خطة العمل (${rawDone.length}/${rawPlan.length} مكتمل).`)
+    }
+  }
+]
+
+async function runAppAction(i: Record<string, any>, ctx: ToolContext, act: string) {
+  if (i.thought) desktopController.setThought(String(i.thought))
+  else {
+    const activity: Record<string, string> = {
+      open_app: i.app ? `يفتح «${String(i.app).slice(0, 40)}»` : 'يفتح تطبيقاً',
+      open_url: 'يفتح الرابط في المتصفح',
+      focus_window: i.window_title || i.app ? `يركّز نافذة «${String(i.window_title || i.app).slice(0, 40)}»` : 'يركّز نافذة',
+      list_windows: 'يعدّ النوافذ المفتوحة',
+      minimize_studio: 'يُصغّر الاستوديو للعمل على سطح المكتب',
+      restore_studio: 'يُظهر نافذة الاستوديو'
+    }
+    desktopController.setThought(activity[act] ?? 'ينفّذ إجراء تطبيق')
+  }
+  desktopController.setStatus('acting')
+  const minStudio = i.minimize_studio !== false
+  const poseFor: Record<string, RobotPoseName> = {
+    open_app: 'wrench',
+    open_url: 'globe',
+    focus_window: 'monitor',
+    list_windows: 'search',
+    minimize_studio: 'hero',
+    restore_studio: 'hero'
+  }
+  desktopController.setPose((i.pose as RobotPoseName | undefined) ?? poseFor[act] ?? 'hero', act)
+  if (ctx.signal?.aborted) return fail('أُلغي الإجراء.')
       try {
         if (act === 'list_windows') {
           const wins = await desktopController.listWindows()
@@ -335,52 +404,4 @@ export const computerTools: Tool[] = [
       } catch (e) {
         return fail(`تعذّر تنفيذ إجراء التطبيق (${(e as Error).message}).`)
       }
-    }
-  },
-  {
-    name: 'progress',
-    description:
-      'Update the task checklist shown in the floating HUD: the plan step titles and which indexes are completed.',
-    schema: schema(
-      {
-        plan: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Short plan step titles'
-        },
-        done: {
-          type: 'array',
-          items: { type: 'number' },
-          description: '0-based indexes of completed steps'
-        }
-      },
-      ['plan', 'done']
-    ),
-    async run(i, ctx) {
-      const conflict = desktopController.controlConflict(ctx.sessionId)
-      if (conflict) return fail(conflict)
-      const rawPlan: string[] = Array.isArray(i.plan) ? i.plan.map((s: unknown) => String(s).trim()).filter(Boolean) : []
-      const rawDone: number[] = Array.isArray(i.done)
-        ? i.done.map((n: unknown) => Number(n)).filter((n: number) => !isNaN(n))
-        : []
-      if (!rawPlan.length) return fail('أرسل مصفوفة plan تحتوي خطوات العمل.')
-
-      desktopController.updatePlan(rawPlan, rawDone)
-
-      const doneSet = new Set(rawDone)
-      let doingAssigned = false
-      const todoItems = rawPlan.map((text: string, idx: number) => {
-        const isDone = doneSet.has(idx)
-        const status = isDone
-          ? ('done' as const)
-          : !doingAssigned
-            ? ((doingAssigned = true), ('doing' as const))
-            : ('pending' as const)
-        return { id: String(idx + 1), text, status }
-      })
-      ctx.setPlan(todoItems)
-
-      return ok(`حُدّثت خطة العمل (${rawDone.length}/${rawPlan.length} مكتمل).`)
-    }
-  }
-]
+}

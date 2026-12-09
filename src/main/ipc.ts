@@ -1,3 +1,4 @@
+import { accountState, accountWallet, activateAccountLicense, openAccountCheckout, signOutAccount, startAccountSignIn } from './account'
 import { app, dialog, ipcMain, shell } from 'electron'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'fs'
 import { readdir } from 'fs/promises'
@@ -16,6 +17,8 @@ import { Session, allLive, createSession, deleteAllSessions, deleteSessionsForPr
 import { deleteSkill, importSkillFile, listSkills, saveSkill } from './agent/skills'
 import { cancelIntegration, connectIntegration, disconnectIntegration, listIntegrations, refreshIntegration, submitIntegrationClient, submitIntegrationToken } from './integrations/hub'
 import { callLlm, fetchModelList } from './providers/llm'
+import { linkLocalAgent, scanLocalAgents } from './env/localAgents'
+import { normalizeBase, resolveHeaderTemplates } from '@shared/endpoint'
 import { preview } from './preview/index'
 import { desktopController } from './desktop/controller'
 import { floatingHud } from './desktop/floatingHud'
@@ -98,6 +101,13 @@ export function registerIpc() {
     })
   }
 
+  h('account:state', () => accountState())
+  h('account:wallet', () => accountWallet())
+  h('account:activateLicense', (_e, licenseKey: string) => activateAccountLicense(licenseKey))
+  h('account:signIn', () => startAccountSignIn())
+  h('account:openCheckout', (_e, plan: string | null) => openAccountCheckout(plan === 'starter' || plan === 'plus' || plan === 'pro' ? plan : null))
+  h('account:signOut', () => signOutAccount())
+
   h('providers:list', () => listProviders())
   h('providers:save', (_e, input: ProviderInput) => {
     const p = saveProvider(input)
@@ -108,9 +118,17 @@ export function registerIpc() {
     removeProvider(id)
     send('providers:changed', null)
   })
+  h('agents:scan', () => scanLocalAgents())
+  h('agents:link', async (_e, id: string, modelIds: string[]) => {
+    const p = await linkLocalAgent(id, Array.isArray(modelIds) ? modelIds : [])
+    send('providers:changed', null)
+    return p
+  })
   h('providers:fetchModels', async (_e, input: Pick<ProviderInput, 'baseUrl' | 'apiKey' | 'apiStyle' | 'id'>) => {
-    const key = input.apiKey?.trim() || (input.id ? getKey(input.id) : '')
-    return fetchModelList(input.baseUrl, key, input.apiStyle)
+    const stored = input.id ? getProvider(input.id) : undefined
+    const reuseStored = !!stored && normalizeBase(String(input.baseUrl ?? '')) === normalizeBase(stored.baseUrl)
+    const key = input.apiKey?.trim() || (reuseStored && input.id ? getKey(input.id) : '')
+    return fetchModelList(input.baseUrl, key, input.apiStyle, resolveHeaderTemplates(reuseStored ? stored.headers : undefined, key), reuseStored ? stored.barePath : undefined)
   })
   h('providers:test', async (_e, id: string, modelId?: string) => {
     const p = getProvider(id)
@@ -189,7 +207,11 @@ export function registerIpc() {
     if (s) return loaded(s)
     return loaded(attachProject(createSession(), projectId))
   }
-  h('projects:open', (_e, projectId: string, currentId?: string | null): LoadedSession => openProjectSession(projectId, currentId))
+  h('projects:open', (_e, projectId: string, currentId?: string | null): LoadedSession => {
+    const value = openProjectSession(projectId, currentId)
+    floatingHud.selectSession(value.session.id)
+    return value
+  })
   h('projects:import', async (): Promise<LoadedSession | null> => {
     const w = own()
     if (!w) return null
@@ -209,9 +231,11 @@ export function registerIpc() {
     const p = getProject(projectId)
     if (!p) return { removed: false, sessions: 0 }
     if ([...allLive()].some((s) => s.projectId === projectId && s.running)) throw new Error('أوقف التنفيذ الجاري في المشروع قبل حذفه.')
+    const droppedIds = listSessions().filter((s) => s.projectId === projectId).map((s) => s.id)
     processes.killUnder(p.dir)
     await deleteProject(projectId)
     const sessions = deleteSessionsForProject(projectId)
+    for (const id of droppedIds) floatingHud.dropSession(id)
     return { removed: true, sessions }
   })
   h('projects:deleteAll', async (): Promise<{ removed: number; sessions: number; failed: string[] }> => {
@@ -229,18 +253,37 @@ export function registerIpc() {
         failed.push(`${p.name}: ${e instanceof Error ? e.message : String(e)}`)
       }
     }
+    if (removed > 0) floatingHud.clearConversation()
     return { removed, sessions, failed }
   })
 
-  h('sessions:create', (_e, mode?: SessionMode) => loaded(createSession(mode ?? 'studio')))
-  h('sessions:createForProject', (_e, projectId: string): LoadedSession => loaded(attachProject(createSession(), projectId)))
+  h('sessions:create', (_e, mode?: SessionMode) => {
+    const value = loaded(createSession(mode ?? 'studio'))
+    floatingHud.selectSession(value.session.id)
+    return value
+  })
+  h('sessions:createForProject', (_e, projectId: string): LoadedSession => {
+    const value = loaded(attachProject(createSession(), projectId))
+    floatingHud.selectSession(value.session.id)
+    return value
+  })
   h('sessions:openLatest', (_e, mode?: SessionMode) => {
     pruneEmptySessions()
-    return loaded(openOrCreate(mode ?? 'studio'))
+    const value = loaded(openOrCreate(mode ?? 'studio'))
+    floatingHud.selectSession(value.session.id)
+    return value
   })
-  h('sessions:load', (_e, id: string) => loaded(sessionFor(id)))
+  h('sessions:load', (_e, id: string) => {
+    const value = loaded(sessionFor(id))
+    floatingHud.selectSession(value.session.id)
+    return value
+  })
   h('sessions:list', () => listSessions())
-  h('sessions:deleteAll', () => deleteAllSessions())
+  h('sessions:deleteAll', () => {
+    const removed = deleteAllSessions()
+    floatingHud.clearConversation()
+    return removed
+  })
   h('sessions:integrations', (_e, id: string, ids: unknown) => {
     const s = sessionFor(id)
     const list = Array.isArray(ids) ? [...new Set(ids.filter(isIntegrationId))] : []
@@ -312,9 +355,12 @@ export function registerIpc() {
     s.abortAll()
     send('agent:event', { t: 'notice', sessionId: s.id, level: 'warn', text: 'أُوقف الوكيل.' })
   })
-  h('agent:answer', (_e, askId: string, value: string) => {
-    for (const s of allLive()) answerAsk(s, askId, value)
-  })
+  const answerQuestion = (askId: string, value: string) => {
+    const session = allLive().find((s) => s.asks.has(askId))
+    if (!session || typeof value !== 'string' || !value.trim()) throw new Error('السؤال غير متاح أو الإجابة فارغة.')
+    answerAsk(session, askId, value)
+  }
+  h('agent:answer', (_e, askId: string, value: string) => answerQuestion(askId, value))
   h('permission:answer', (_e, requestId: string, ok: boolean) => answerApproval(requestId, ok), true)
   const integrationId = (v: unknown): IntegrationId => {
     if (!isIntegrationId(v)) throw new Error('منصة تكامل غير معروفة')
@@ -358,8 +404,17 @@ export function registerIpc() {
 
   hHud('hud:payload', () => floatingHud.payload())
   hHud('hud:setExpanded', (_e, expanded: boolean) => floatingHud.setExpanded(expanded))
-  hHud('hud:setSpeech', (_e, speech: boolean) => floatingHud.setSpeech(speech))
+  hHud('hud:setPanelHeight', (_e, height: number) => floatingHud.setPanelHeight(height))
+  hHud('hud:quit', () => app.quit())
   hHud('hud:setInteractive', (_e, interactive: boolean) => floatingHud.setInteractive(interactive))
+  hHud('hud:hide', () => floatingHud.hideTemporarily())
+  hHud('hud:answer', (_e, askId: string, value: string) => {
+    if (!floatingHud.isCurrentAsk(askId)) throw new Error('تغيّر السؤال المعروض.')
+    answerQuestion(askId, value)
+  })
+  hHud('hud:dragStart', (_e, x: number, y: number) => floatingHud.dragStart(x, y))
+  hHud('hud:dragMove', (_e, x: number, y: number) => floatingHud.dragMove(x, y))
+  hHud('hud:dragEnd', () => floatingHud.dragEnd())
   hHud('hud:control', (_e, action: ComputerControlAction) => {
     floatingHud.command(action)
   })
@@ -371,7 +426,7 @@ export function registerIpc() {
     if (w.isMaximized()) w.unmaximize()
     else w.maximize()
   })
-  h('window:close', () => own()?.close())
+  h('window:close', () => own()?.minimize())
   h('window:isMaximized', () => !!own()?.isMaximized())
 
   h('app:info', (): AppInfo => ({

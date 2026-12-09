@@ -44,6 +44,7 @@ interface State {
   usage: { tokens: number; window: number; step: number; cost?: number } | null
   preview: PreviewState
   computer: ComputerState
+  computerLoaded: boolean
   tab: Tab
   overlay: Overlay
   log: LogEntry[]
@@ -172,6 +173,7 @@ export const useStore = create<State>((set, get) => ({
     activeWindowProcess: '',
     stuck: null
   },
+  computerLoaded: false,
   tab: 'preview',
   overlay: null,
   log: [],
@@ -191,6 +193,7 @@ export const useStore = create<State>((set, get) => ({
       nt.on<PreviewState>('preview:state', (p) => set({ preview: p })),
       nt.on<ComputerState>('computer:state', (c) =>
         set((prev) => ({
+          computerLoaded: true,
           computer: {
             ...prev.computer,
             ...c
@@ -226,7 +229,7 @@ export const useStore = create<State>((set, get) => ({
       set({ integrations: await nt.integrations.list().catch(() => []) })
       set({ preview: await nt.preview.state() })
       if (nt.computer) {
-        try { set({ computer: await nt.computer.state() }) } catch {}
+        try { set({ computer: await nt.computer.state(), computerLoaded: true }) } catch {}
       }
       await get().refreshProjects()
       await get().refreshSessions()
@@ -344,6 +347,7 @@ export const useStore = create<State>((set, get) => ({
       try {
         l = await window.nt.sessions.load(slotId)
       } catch {
+        get().notify(en() ? 'Could not load the previous chat — opening the latest instead' : 'تعذّر تحميل المحادثة السابقة — ستُفتح الأحدث بدلاً منها', 'error')
         l = null
       }
     }
@@ -420,7 +424,7 @@ export const useStore = create<State>((set, get) => ({
   async computerControl(action) {
     try {
       const next = await window.nt.computer.control(action, get().sessionId ?? undefined)
-      set({ computer: next })
+      set({ computer: next, computerLoaded: true })
       if (action === 'takeover') {
         get().notify(en() ? '✋ Take over the machine yourself — mouse and keyboard are yours' : '✋ تعامل مع الجهاز بنفسك — الماوس والكيبورد بين يديك', 'info')
       } else if (action === 'return') {
@@ -628,6 +632,9 @@ export const useStore = create<State>((set, get) => ({
       case 'project_bound':
         set({ project: e.project })
         void get().refreshProjects()
+        break
+      case 'ask_answered':
+        set((s) => ({ items: s.items.map((item) => item.kind === 'ask' && item.id === e.askId ? { ...item, answered: e.value } : item) }))
         break
       case 'ask':
         set((s) => ({ items: [...s.items, { kind: 'ask', id: e.askId, question: e.question, options: e.options }] }))

@@ -60,7 +60,12 @@ const kindOf = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ?
 const isObject = (v: unknown): v is Record<string, unknown> => kindOf(v) === 'object'
 const rootOf = (path: string) => path.split(/[.[]/, 1)[0]
 const NUMERIC_STRING = (v: unknown): boolean => typeof v === 'string' && v.trim() !== '' && !isNaN(Number(v))
-const typeMatches = (v: unknown, t: string) => (t === 'number' ? typeof v === 'number' || NUMERIC_STRING(v) : kindOf(v) === t)
+const typeMatches = (v: unknown, t: string) =>
+  t === 'integer'
+    ? (typeof v === 'number' || NUMERIC_STRING(v)) && Number.isInteger(Number(v))
+    : t === 'number'
+      ? typeof v === 'number' || NUMERIC_STRING(v)
+      : kindOf(v) === t
 
 const propType = (p: SchemaProp | undefined): string => {
   const t = p?.type

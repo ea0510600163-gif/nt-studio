@@ -1,5 +1,6 @@
-import type { ApiStyle, Localized, ModelInfo } from './types'
+import type { ApiStyle, ModelInfo } from './types'
 import { CODECRAFT, OPENCODE_GO } from './catalogs'
+import { MADAR_ENDPOINT } from './accountService'
 
 export function inferModel(id: string): ModelInfo {
   const s = id.toLowerCase()
@@ -22,7 +23,6 @@ export interface Preset {
   models?: ModelInfo[]
   keyUrl?: string
   docsUrl?: string
-  summary?: Localized
 }
 
 const O = 'openai' as const
@@ -51,17 +51,11 @@ const DEEPSEEK_ANTHROPIC_MODELS = DEEPSEEK_MODELS.map((model) => ({ ...model, ap
 
 export const PRESETS: Preset[] = [
   {
-    name: 'SubQ Savant',
-    nameAr: 'SubQ سافانت',
-    baseUrl: 'https://api.subq.ai/v1',
+    name: 'Madar',
+    nameAr: 'مدار',
+    baseUrl: MADAR_ENDPOINT,
     apiStyle: 'openai',
-    keyUrl: 'https://console.subq.ai',
-    docsUrl: 'https://docs.subq.ai/using-the-api/generate-text/',
-    summary: {
-      ar: 'نافذة سياق 4M وتفكير دائم — مصمّم لتحليل المستودعات والوثائق الطويلة.',
-      en: '4M context with always-on reasoning — built for repositories and long documents.'
-    },
-    models: [m('subq-savant-1.4', 4_000_000, 2_000_000, { vision: true, cost: { input: 0.1, output: 0.5, cacheRead: 0.01 } })]
+    models: [m('nt-studio-madar', 128_000, 20_000)]
   },
   {
     name: 'OpenAI',
@@ -69,7 +63,6 @@ export const PRESETS: Preset[] = [
     apiStyle: 'openai',
     keyUrl: 'https://platform.openai.com/api-keys',
     docsUrl: 'https://platform.openai.com/docs/models',
-    summary: { ar: 'نماذج OpenAI الرسمية للتفكير والبرمجة واستخدام الأدوات.', en: 'Official OpenAI models for reasoning, coding and tool use.' },
     models: [
       m('gpt-6.2-astra', 1_050_000, 128_000, { vision: true, cost: { input: 8, output: 40 } }),
       m('gpt-6.2-sol', 1_050_000, 128_000, { vision: true, cost: { input: 2, output: 10 } }),
@@ -83,7 +76,6 @@ export const PRESETS: Preset[] = [
     apiStyle: 'anthropic',
     keyUrl: 'https://console.anthropic.com/settings/keys',
     docsUrl: 'https://docs.anthropic.com/en/about-claude/models/overview',
-    summary: { ar: 'عائلة Claude للعمل الوكيل الطويل والبرمجة والتحليل.', en: 'Claude models for long agentic work, coding and analysis.' },
     models: [
       m('claude-fable-5-2', 1_000_000, 128_000, { apiStyle: A, vision: true, cost: { input: 8, output: 40 } }),
       m('claude-opus-5-5', 1_000_000, 128_000, { apiStyle: A, vision: true, cost: { input: 4, output: 20 } }),
@@ -97,7 +89,6 @@ export const PRESETS: Preset[] = [
     apiStyle: 'openai',
     keyUrl: 'https://platform.deepseek.com/api_keys',
     docsUrl: 'https://api-docs.deepseek.com/quick_start/pricing',
-    summary: { ar: 'نماذج DeepSeek الاقتصادية مع تفكير ورؤية في Flash.', en: 'Cost-efficient DeepSeek models with reasoning; Flash adds vision.' },
     models: DEEPSEEK_MODELS
   },
   {
@@ -106,7 +97,6 @@ export const PRESETS: Preset[] = [
     apiStyle: 'anthropic',
     keyUrl: 'https://platform.deepseek.com/api_keys',
     docsUrl: 'https://api-docs.deepseek.com/guides/anthropic_api/',
-    summary: { ar: 'نفس نماذج DeepSeek بواجهة Anthropic المتوافقة.', en: 'The same DeepSeek models through the Anthropic-compatible API.' },
     models: DEEPSEEK_ANTHROPIC_MODELS
   },
   {
@@ -115,7 +105,6 @@ export const PRESETS: Preset[] = [
     apiStyle: 'openai',
     keyUrl: 'https://aistudio.google.com/apikey',
     docsUrl: 'https://ai.google.dev/gemini-api/docs/models',
-    summary: { ar: 'نماذج Gemini متعددة الوسائط بسياق million token.', en: 'Multimodal Gemini models with million-token context.' },
     models: [
       m('gemini-4-carbon', 1_000_000, 65_536, { vision: true }),
       m('gemini-4-neon', 1_000_000, 65_536, { vision: true }),
@@ -129,7 +118,6 @@ export const PRESETS: Preset[] = [
     apiStyle: 'responses',
     keyUrl: 'https://console.x.ai/team/default/api-keys',
     docsUrl: 'https://docs.grok.com/developers/models',
-    summary: { ar: 'نموذج Grok 4.7 للبرمجة والوسائط واستدعاء الأدوات.', en: 'Grok 4.7 for coding, multimodal work and tool calling.' },
     models: [m('grok-4.7', 500_000, 128_000, { vision: true, cost: { input: 2, output: 6, cacheRead: 0.5 } })]
   },
   {
@@ -138,7 +126,6 @@ export const PRESETS: Preset[] = [
     apiStyle: 'openai',
     keyUrl: 'https://console.groq.com/keys',
     docsUrl: 'https://console.groq.com/docs/models',
-    summary: { ar: 'استدلال سريع جداً على نماذج مفتوحة ومتخصصة.', en: 'Very fast inference across open and specialized models.' },
     models: [
       m('openai/gpt-oss-120b', 131_072, 65_536, { cost: { input: 0.33, output: 0.71 } }),
       m('openai/gpt-oss-20b', 131_072, 65_536, { cost: { input: 0.17, output: 0.36 } }),
@@ -153,7 +140,6 @@ export const PRESETS: Preset[] = [
     apiStyle: 'openai',
     keyUrl: 'https://console.mistral.ai/api-keys/',
     docsUrl: 'https://docs.mistral.ai/models',
-    summary: { ar: 'نماذج Mistral مفتوحة متعددة الوسائط مع استدعاء أدوات.', en: 'Open multimodal Mistral models with function calling.' },
     models: [
       m('mistral-large-4-0', 1_000_000, 65_536, { vision: true, cost: { input: 0.7, output: 2.1, cacheRead: 0.07 } }),
       m('mistral-small-4-0-26-03', 256_000, 65_536, { vision: true, cost: { input: 0.15, output: 0.6 } })
@@ -165,7 +151,6 @@ export const PRESETS: Preset[] = [
     apiStyle: 'openai',
     keyUrl: 'https://openrouter.ai/keys',
     docsUrl: 'https://openrouter.ai/docs/api-reference/overview',
-    summary: { ar: 'بوابة واحدة لمئات النماذج من مزوّدين متعددين.', en: 'One gateway for hundreds of models from many providers.' },
     models: [
       m('openai/gpt-4o', 128_000, 65_536, { vision: true }),
       m('anthropic/claude-sonnet-4.5', 1_000_000, 65_536, { vision: true })

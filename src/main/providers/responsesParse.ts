@@ -107,7 +107,23 @@ export function reduceResponses(st: ResponsesState, j: any, onText: (s: string) 
       for (const it of r.output) {
         if (it?.type === 'function_call') {
           const id = it.call_id || it.id || ''
-          if (![...st.calls.values()].some((c) => c.id && c.id === id)) st.calls.set(1000 + k, { id, name: it.name || '', args: it.arguments || '' })
+          const finalArgs = typeof it.arguments === 'string' ? it.arguments : ''
+          const rawByIndex = st.calls.get(k)
+          const byIndexValid = !!rawByIndex && (!rawByIndex.name || !it.name || rawByIndex.name === it.name)
+          const byIdentity = [...st.calls.entries()].find(
+            ([, c]) => (id && c.id === id) || (!!it.name && c.name === it.name && finalArgs.length > 0 && c.args === finalArgs)
+          )
+          const targetKey = byIndexValid ? k : byIdentity?.[0]
+          if (targetKey !== undefined) {
+            const cur = st.calls.get(targetKey)!
+            st.calls.set(targetKey, {
+              id: id || cur.id,
+              name: it.name || cur.name,
+              args: finalArgs.length ? finalArgs : cur.args
+            })
+          } else {
+            st.calls.set(1000 + k, { id, name: it.name || '', args: finalArgs })
+          }
         }
         k++
       }

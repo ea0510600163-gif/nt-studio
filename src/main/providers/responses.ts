@@ -36,10 +36,11 @@ function toResponsesInput(msgs: Msg[], vision: boolean): any[] {
 
 export async function responses(req: LlmRequest, onText: (s: string) => void, onThinking: (s: string) => void, onToolStart: (id: string, name: string) => void, vision: boolean, native: boolean): Promise<LlmResult> {
   const { provider, model } = req.target
-  const url = endpointUrl(provider.baseUrl, 'responses', 'responses')
+  const url = endpointUrl(provider.baseUrl, 'responses', 'responses', provider.barePath)
   const headers: Record<string, string> = {
     ...authHeaders('responses', provider.baseUrl, provider.apiKey),
-    ...opencodeHeaders(provider.opencode, req.sessionId)
+    ...opencodeHeaders(provider.opencode, req.sessionId),
+    ...provider.headers
   }
   const body: any = {
     model: model.id,

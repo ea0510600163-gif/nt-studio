@@ -25,6 +25,7 @@ export const shellTools: Tool[] = [
       ['command']
     ),
     async run(i, ctx) {
+      if (ctx.signal.aborted) throw abortError()
       const cwd = resolvePath(ctx.cwd(), i.cwd ?? '.')
       const p = processes.spawn(String(i.command), cwd, i.name, ctx.sessionId)
       const onAbort = () => p.kill()
@@ -65,7 +66,6 @@ export const shellTools: Tool[] = [
   },
   {
     name: 'read_process_output',
-    parallel: true,
     description: 'Read new stdout/stderr output and status from a background process started by run_command.',
     schema: schema(
       {
@@ -76,7 +76,7 @@ export const shellTools: Tool[] = [
     ),
     async run(i, ctx) {
       const p = processes.get(String(i.id))
-      if (!p) return fail(`لا توجد عملية بالمعرّف ${i.id}. استخدم list_processes.`)
+      if (!p || p.owner !== ctx.sessionId) return fail(`لا توجد عملية بالمعرّف ${i.id}. استخدم list_processes.`)
       const start = p.total
       await waitFor(() => p.total > start || !p.running, Math.min(Number(i.wait_ms) || 1000, 30000), ctx.signal)
       const out = clip(processes.readNew(p), 30000)
@@ -98,7 +98,7 @@ export const shellTools: Tool[] = [
     async run(i, ctx) {
       if (ctx.signal.aborted) return fail('أُوقف: هذه الجلسة متوقفة.')
       const p = processes.get(String(i.id))
-      if (!p || !p.running) return fail('العملية غير موجودة أو انتهت.')
+      if (!p || p.owner !== ctx.sessionId || !p.running) return fail('العملية غير موجودة أو انتهت.')
       p.write(String(i.input) + (i.press_enter === false ? '' : '\r'))
       return ok('أُرسل.')
     }
@@ -107,9 +107,9 @@ export const shellTools: Tool[] = [
     name: 'stop_process',
     description: 'Terminate a background process and its child tree.',
     schema: schema({ id: { type: 'string', description: 'process_id to stop' } }, ['id']),
-    async run(i) {
+    async run(i, ctx) {
       const p = processes.get(String(i.id))
-      if (!p) return fail('عملية غير موجودة.')
+      if (!p || p.owner !== ctx.sessionId) return fail('عملية غير موجودة.')
       processes.stop(p.id)
       await sleep(300)
       return ok('أُوقفت.')
@@ -120,8 +120,8 @@ export const shellTools: Tool[] = [
     parallel: true,
     description: 'List all processes started in this session with their id, running status, exit code, and command.',
     schema: schema({}),
-    async run() {
-      const l = processes.list()
+    async run(_i, ctx) {
+      const l = processes.list(ctx.sessionId)
       return ok(l.length ? l.map((p) => `${p.id}  ${p.running ? 'يعمل' : 'انتهى(' + p.exitCode + ')'}  ${p.name}  —  ${p.command.slice(0, 100)}`).join('\n') : 'لا عمليات.')
     }
   }

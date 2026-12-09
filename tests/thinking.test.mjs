@@ -78,10 +78,10 @@ test('toChatItems يحذف كتلة thinking الفارغة', () => {
 
 /* ───────── تقدير الرموز ───────── */
 
-test('estimateTokens لا يحسب التفكير: لا يُرسل للمزوّد فلا يستهلك سياقنا', () => {
+test('estimateTokens يحسب التفكير: يُرسل للمزود (anthropicParse) فيستهلك سياقاً', () => {
   const msgs = [{ role: 'assistant', content: [{ type: 'thinking', text: 'x'.repeat(100000) }] }]
   const tokens = estimateTokens('', msgs)
-  assert.equal(tokens, 0)
+  assert.equal(tokens, Math.ceil(100000 / 3.2))
 })
 
 /* ───────── التجميع ───────── */

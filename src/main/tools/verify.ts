@@ -1,4 +1,4 @@
-import { existsSync, statSync, readFileSync, readdirSync } from 'fs'
+import { closeSync, existsSync, openSync, readSync, statSync, readdirSync } from 'fs'
 import { basename, dirname, extname } from 'path'
 import { resolvePath } from '../util/index'
 import { IMAGE_EXT, imageDimensions } from './imageMeta'
@@ -47,7 +47,14 @@ export const verifyTools: Tool[] = [
       ]
       if (IMAGE_EXT.has(ext)) {
         try {
-          const head = readFileSync(abs).subarray(0, 65536)
+          const fd = openSync(abs, 'r')
+          let head: Buffer
+          try {
+            head = Buffer.alloc(65536)
+            head = head.subarray(0, readSync(fd, head, 0, head.length, 0))
+          } finally {
+            closeSync(fd)
+          }
           const dim = imageDimensions(head)
           if (dim) {
             lines.push(`الأبعاد: ${dim.w}×${dim.h} (${dim.type})`)

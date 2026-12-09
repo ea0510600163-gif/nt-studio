@@ -7,8 +7,8 @@
 // Deploy: supabase functions deploy nt-chat --no-verify-jwt
 // (the function verifies the user JWT itself through supabase.auth.getUser)
 
-import { createClient } from 'npm:@supabase/supabase-js@2'
-import { creditsFor, env, estimateTokens, json, preflight } from '../_shared/util.ts'
+import { createClient } from 'npm:@supabase/supabase-js@2.90.0'
+import { creditRates, creditsFor, env, estimateTokens, json, preflight, supabaseKeys } from '../_shared/util.ts'
 
 const ALLOWED_FIELDS = [
   'messages',
@@ -27,10 +27,18 @@ const MAX_MESSAGES = 200
 const MAX_PROMPT_CHARS = 400_000
 const REQUESTS_PER_MINUTE = 20
 const FREE_REQUESTS_PER_DAY = 40
-const MAX_OUTPUT_TOKENS = 8_192
+const MAX_OUTPUT_TOKENS = 20_000
 const DEFAULT_OUTPUT_TOKENS = 1_024
 // Prompt + tool definitions overhead of the NT Studio agent loop.
 const PROMPT_OVERHEAD_TOKENS = 2_000
+
+function objectValue(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
+function usageTokens(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : fallback
+}
 
 Deno.serve(async (req: Request): Promise<Response> => {
   const pre = preflight(req)
@@ -38,13 +46,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
 
   const supabaseUrl = env('SUPABASE_URL')
-  const anonKey = env('SUPABASE_ANON_KEY')
-  const serviceKey = env('SUPABASE_SERVICE_ROLE_KEY')
+  const { publishable, secret } = supabaseKeys()
   const upstreamBase = env('UPSTREAM_BASE_URL')
   const upstreamKey = env('UPSTREAM_API_KEY')
   const upstreamModel = env('UPSTREAM_MODEL')
+  const rates = creditRates()
 
-  if (!supabaseUrl || !anonKey || !serviceKey || !upstreamBase || !upstreamKey || !upstreamModel) {
+  if (!supabaseUrl || !publishable || !secret || !upstreamBase || !upstreamKey || !upstreamModel || !rates) {
     return json({ error: 'server_not_configured' }, 500)
   }
 
@@ -52,8 +60,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '').trim()
   if (!token) return json({ error: 'unauthorized' }, 401)
 
-  const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } })
-  const userClient = createClient(supabaseUrl, anonKey, {
+  const admin = createClient(supabaseUrl, secret, { auth: { persistSession: false } })
+  const userClient = createClient(supabaseUrl, publishable, {
     auth: { persistSession: false },
     global: { headers: { Authorization: `Bearer ${token}` } }
   })
@@ -62,58 +70,64 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const user = userData?.user
   if (userError || !user) return json({ error: 'unauthorized' }, 401)
   if (!user.email_confirmed_at) return json({ error: 'email_not_verified' }, 403)
+  if ((user as { is_anonymous?: boolean }).is_anonymous) return json({ error: 'anonymous_not_allowed' }, 403)
 
-  // --- abuse limits ---------------------------------------------------------
-  const minuteAgo = new Date(Date.now() - 60_000).toISOString()
-  const { count: lastMinute } = await admin
-    .from('usage_events')
-    .select('id', { count: 'exact', head: true })
-    .eq('user_id', user.id)
-    .gte('created_at', minuteAgo)
-  if ((lastMinute ?? 0) >= REQUESTS_PER_MINUTE) return json({ error: 'rate_limited' }, 429)
-
-  const { data: profile } = await admin
+  // --- profile (rate limits are enforced atomically inside claim_reservation) -
+  const { data: profile, error: profileError } = await admin
     .from('profiles')
-    .select('plan_id, subscription_status, credits, reserved')
+    .select('plan_id, subscription_status, credits, reserved, lifetime_access')
     .eq('user_id', user.id)
     .maybeSingle()
+  if (profileError) return json({ error: 'usage_service_error' }, 503)
   if (!profile) return json({ error: 'no_profile' }, 403)
-
-  if (profile.subscription_status !== 'active') {
-    const dayAgo = new Date(Date.now() - 86_400_000).toISOString()
-    const { count: today } = await admin
-      .from('usage_events')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', user.id)
-      .gte('created_at', dayAgo)
-    if ((today ?? 0) >= FREE_REQUESTS_PER_DAY) {
-      return json({ error: 'daily_limit', message: 'Subscribe for more credits' }, 429)
-    }
-  }
+  const lifetime = profile.lifetime_access === true
 
   // --- request --------------------------------------------------------------
-  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null
+  const rawBody = await req.text().catch(() => '')
+  if (rawBody.length > 512_000) return json({ error: 'context_too_large' }, 413)
+  let body: Record<string, unknown> | null = null
+  try {
+    body = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : null
+  } catch {
+    body = null
+  }
   if (!body || !Array.isArray(body.messages) || body.messages.length === 0) {
     return json({ error: 'bad_request', message: 'messages required' }, 400)
   }
   if (body.messages.length > MAX_MESSAGES) return json({ error: 'bad_request', message: 'too many messages' }, 400)
 
-  const promptText = JSON.stringify(body.messages)
-  if (promptText.length > MAX_PROMPT_CHARS) return json({ error: 'context_too_large' }, 413)
-
   const requestedMax = Number(body.max_tokens ?? body.max_completion_tokens ?? DEFAULT_OUTPUT_TOKENS)
-  const maxTokens = Math.min(Math.max(Number.isFinite(requestedMax) ? requestedMax : DEFAULT_OUTPUT_TOKENS, 1), MAX_OUTPUT_TOKENS)
-  const estInput = estimateTokens(promptText) + PROMPT_OVERHEAD_TOKENS
-  const reserve = creditsFor(estInput, maxTokens)
+  const maxTokens = Math.min(Math.max(Number.isFinite(requestedMax) ? Math.floor(requestedMax) : DEFAULT_OUTPUT_TOKENS, 1), MAX_OUTPUT_TOKENS)
+  const isSubqModel = upstreamModel.toLowerCase() === 'subq-savant-1.4'
+  const payload: Record<string, unknown> = { model: upstreamModel }
+  for (const key of ALLOWED_FIELDS) {
+    if (body[key] !== undefined) payload[key] = body[key]
+  }
+  payload.max_tokens = maxTokens
+  payload.stream = body.stream !== false
+  if (isSubqModel) payload.temperature = 1
+  else if (payload.stream) payload.stream_options = { include_usage: true }
+
+  const promptText = JSON.stringify(payload)
+  if (promptText.length > MAX_PROMPT_CHARS) return json({ error: 'context_too_large' }, 413)
+  const estInput = Math.ceil(estimateTokens(promptText) * 1.25) + PROMPT_OVERHEAD_TOKENS
+  const reserve = creditsFor(estInput, maxTokens, rates)
 
   const requestId = crypto.randomUUID()
-  const { data: reservation, error: reserveError } = await admin.rpc('reserve_credits', {
+  const { data: reservation, error: reserveError } = await admin.rpc('claim_reservation', {
     p_user: user.id,
-    p_amount: reserve,
-    p_request_id: requestId
+    p_request_id: requestId,
+    p_model: upstreamModel,
+    p_amount: lifetime ? 0 : reserve,
+    p_apply_daily: !lifetime && profile.subscription_status !== 'active',
+    p_minute_limit: REQUESTS_PER_MINUTE,
+    p_daily_limit: FREE_REQUESTS_PER_DAY
   })
   if (reserveError) return json({ error: 'credit_service_error' }, 500)
   if (!reservation?.ok) {
+    if (reservation?.error === 'rate_limited') return json({ error: 'rate_limited' }, 429, { 'x-nt-request-id': requestId })
+    if (reservation?.error === 'daily_limit')
+      return json({ error: 'daily_limit', message: 'Subscribe for more credits' }, 429, { 'x-nt-request-id': requestId })
     return json(
       {
         error: reservation?.error === 'insufficient_credits' ? 'insufficient_credits' : (reservation?.error ?? 'reservation_failed'),
@@ -126,30 +140,42 @@ Deno.serve(async (req: Request): Promise<Response> => {
     )
   }
 
-  // --- forward (whitelisted fields only; the model is always ours) ----------
-  const payload: Record<string, unknown> = { model: upstreamModel }
-  for (const key of ALLOWED_FIELDS) {
-    if (body[key] !== undefined) payload[key] = body[key]
+  const releaseReservation = async () => {
+    const { error } = await admin.rpc('release_credits', { p_request_id: requestId })
+    if (error) console.error('NT Studio credit release failed:', requestId, error.code ?? 'release_failed')
   }
-  payload.max_tokens = maxTokens
-  payload.stream = body.stream !== false
-  if (payload.stream) payload.stream_options = { include_usage: true }
 
+  const settleReservation = async (inputTokens: number, outputTokens: number) => {
+    const { data, error } = await admin.rpc('settle_credits', {
+      p_request_id: requestId,
+      p_input_tokens: inputTokens,
+      p_output_tokens: outputTokens,
+      p_credits: creditsFor(inputTokens, outputTokens, rates),
+      p_model: upstreamModel
+    })
+    if (error || data?.ok !== true) {
+      await releaseReservation()
+      throw new Error('credit_settlement_failed')
+    }
+  }
+
+  // --- forward (whitelisted fields only; the model is always ours) ----------
   let upstream: Response
   try {
     upstream = await fetch(`${upstreamBase.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${upstreamKey}` },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(120000)
     })
   } catch {
-    await admin.rpc('release_credits', { p_request_id: requestId })
+    await releaseReservation()
     return json({ error: 'upstream_unreachable' }, 502, { 'x-nt-request-id': requestId })
   }
 
   if (!upstream.ok || !upstream.body) {
-    await upstream.text().catch(() => '')
-    await admin.rpc('release_credits', { p_request_id: requestId })
+    await upstream.body?.cancel()
+    await releaseReservation()
     return json({ error: 'upstream_error', status: upstream.status }, 502, { 'x-nt-request-id': requestId })
   }
 
@@ -160,66 +186,127 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   // --- non-streaming: settle before answering -------------------------------
   if (!payload.stream) {
-    const data = await upstream.json().catch(() => null)
-    const usage = data?.usage ?? {}
-    const inTok = Number(usage.prompt_tokens) || estInput
-    const outTok = Number(usage.completion_tokens) || 0
-    await admin.rpc('settle_credits', {
-      p_request_id: requestId,
-      p_input_tokens: inTok,
-      p_output_tokens: outTok,
-      p_credits: creditsFor(inTok, outTok),
-      p_model: upstreamModel
-    })
+    let data: Record<string, unknown>
+    try {
+      const parsed: unknown = await upstream.json()
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid_upstream_response')
+      data = parsed as Record<string, unknown>
+    } catch {
+      await releaseReservation()
+      return json({ error: 'invalid_upstream_response' }, 502, { 'x-nt-request-id': requestId })
+    }
+    const usage = objectValue(data.usage)
+    const choices = Array.isArray(data.choices) ? data.choices : []
+    const message = objectValue(objectValue(choices[0]).message)
+    const inTok = usageTokens(usage.prompt_tokens, estInput)
+    const outTok = usageTokens(usage.completion_tokens, estimateTokens(JSON.stringify(message)))
+    try {
+      await settleReservation(inTok, outTok)
+    } catch {
+      return json({ error: 'credit_settlement_failed' }, 503, { 'x-nt-request-id': requestId })
+    }
     return json(data, 200, responseHeaders)
   }
 
   // --- streaming: pass through and settle on the final usage chunk ----------
   let buffer = ''
   const decoder = new TextDecoder()
-  let usage: { prompt_tokens?: number; completion_tokens?: number } | null = null
+  let usage: Record<string, unknown> | null = null
+  let outputText = ''
+  let done = false
 
-  const transform = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      controller.enqueue(chunk)
-      buffer += decoder.decode(chunk, { stream: true })
-      let idx = buffer.indexOf('\n')
-      while (idx >= 0) {
-        const line = buffer.slice(0, idx).trim()
-        buffer = buffer.slice(idx + 1)
-        if (line.startsWith('data:')) {
-          const raw = line.slice(5).trim()
-          if (raw && raw !== '[DONE]') {
-            try {
-              const parsed = JSON.parse(raw)
-              if (parsed?.usage) usage = parsed.usage
-            } catch {
-              // partial JSON line: wait for the next chunk
-            }
+  const consumeLine = (line: string) => {
+    if (!line.startsWith('data:')) return
+    const raw = line.slice(5).trim()
+    if (!raw) return
+    if (raw === '[DONE]') {
+      done = true
+      return
+    }
+    const parsed = objectValue(JSON.parse(raw))
+    if (parsed.usage !== undefined) usage = objectValue(parsed.usage)
+    for (const choice of Array.isArray(parsed.choices) ? parsed.choices : []) {
+      const delta = objectValue(objectValue(choice).delta)
+      if (typeof delta.content === 'string') outputText += delta.content
+      if (typeof delta.reasoning === 'string') outputText += delta.reasoning
+      if (typeof delta.reasoning_content === 'string') outputText += delta.reasoning_content
+      for (const call of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
+        const args = objectValue(objectValue(call).function).arguments
+        if (typeof args === 'string') outputText += args
+      }
+    }
+  }
+
+  const consumeChunk = (text: string) => {
+    buffer += text
+    let idx = buffer.indexOf('\n')
+    while (idx >= 0) {
+      const line = buffer.slice(0, idx).trim()
+      buffer = buffer.slice(idx + 1)
+      consumeLine(line)
+      idx = buffer.indexOf('\n')
+    }
+  }
+
+  const reader = upstream.body.getReader()
+  let forwarded = false
+  let settlementClaimed = false
+  const claimSettlement = (): boolean => {
+    if (settlementClaimed) return false
+    settlementClaimed = true
+    return true
+  }
+  const settleForwarded = async () => {
+    if (!claimSettlement()) return
+    if (!forwarded) {
+      await releaseReservation()
+      return
+    }
+    try {
+      const inTok = usageTokens(usage?.prompt_tokens, estInput)
+      const outTok = usageTokens(usage?.completion_tokens, estimateTokens(outputText))
+      await settleReservation(inTok, outTok)
+    } catch (e) {
+      console.error('NT Studio partial settle failed:', requestId, e instanceof Error ? e.message : 'unknown_error')
+    }
+  }
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await reader.read()
+        if (next.done) {
+          consumeChunk(decoder.decode())
+          if (buffer.trim()) consumeLine(buffer.trim())
+          if (!done) throw new Error('upstream_stream_incomplete')
+          if (claimSettlement()) {
+            const inTok = usageTokens(usage?.prompt_tokens, estInput)
+            const outTok = usageTokens(usage?.completion_tokens, estimateTokens(outputText))
+            await settleReservation(inTok, outTok)
           }
+          controller.close()
+          return
         }
-        idx = buffer.indexOf('\n')
+        consumeChunk(decoder.decode(next.value, { stream: true }))
+        controller.enqueue(next.value)
+        forwarded = true
+      } catch (error) {
+        await settleForwarded()
+        controller.error(error)
       }
     },
-    async flush() {
-      const inTok = Number(usage?.prompt_tokens) || estInput
-      const outTok = Number(usage?.completion_tokens) || maxTokens
-      await admin.rpc('settle_credits', {
-        p_request_id: requestId,
-        p_input_tokens: inTok,
-        p_output_tokens: outTok,
-        p_credits: creditsFor(inTok, outTok),
-        p_model: upstreamModel
-      })
+    async cancel() {
+      await reader.cancel().catch(() => {})
+      await settleForwarded()
     }
   })
 
-  return new Response(upstream.body.pipeThrough(transform), {
+  return new Response(stream, {
     status: 200,
     headers: {
       ...responseHeaders,
+      'access-control-allow-origin': '*',
       'content-type': 'text/event-stream; charset=utf-8',
-      'cache-control': 'no-cache'
+      'cache-control': 'no-cache, no-store'
     }
   })
 })
