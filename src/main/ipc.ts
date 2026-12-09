@@ -1,4 +1,5 @@
 import { accountState, accountWallet, activateAccountLicense, openAccountCheckout, signOutAccount, startAccountSignIn } from './account'
+import { deleteAccountChats } from './accountSync'
 import { app, dialog, ipcMain, shell } from 'electron'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'fs'
 import { readdir } from 'fs/promises'
@@ -236,6 +237,7 @@ export function registerIpc() {
     await deleteProject(projectId)
     const sessions = deleteSessionsForProject(projectId)
     for (const id of droppedIds) floatingHud.dropSession(id)
+    void deleteAccountChats(droppedIds).catch(() => {})
     return { removed: true, sessions }
   })
   h('projects:deleteAll', async (): Promise<{ removed: number; sessions: number; failed: string[] }> => {
@@ -243,6 +245,8 @@ export function registerIpc() {
     let removed = 0
     let sessions = 0
     const failed: string[] = []
+    const doomedProjects = new Set(listProjects().map((p) => p.id))
+    const doomedChats = listSessions().filter((s) => s.projectId && doomedProjects.has(s.projectId)).map((s) => s.id)
     for (const p of listProjects()) {
       try {
         processes.killUnder(p.dir)
@@ -254,6 +258,7 @@ export function registerIpc() {
       }
     }
     if (removed > 0) floatingHud.clearConversation()
+    if (removed > 0) void deleteAccountChats(doomedChats).catch(() => {})
     return { removed, sessions, failed }
   })
 
@@ -280,8 +285,10 @@ export function registerIpc() {
   })
   h('sessions:list', () => listSessions())
   h('sessions:deleteAll', () => {
+    const ids = listSessions().map((s) => s.id)
     const removed = deleteAllSessions()
     floatingHud.clearConversation()
+    if (removed > 0) void deleteAccountChats(ids).catch(() => {})
     return removed
   })
   h('sessions:integrations', (_e, id: string, ids: unknown) => {

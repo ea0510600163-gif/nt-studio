@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertCircle, LoaderCircle, Wallet } from 'lucide-react'
+import { AlertCircle, LoaderCircle, LogOut, Wallet } from 'lucide-react'
 import type { AccountState, AccountWallet, AccountWalletEvent } from '@shared/ipc'
 import { L, useLang } from '@/lib/i18n'
 import { useStore } from '@/lib/store'
@@ -10,7 +10,12 @@ export default function AccountChip() {
   const [wallet, setWallet] = useState<AccountWallet | null>(null)
   const [loading, setLoading] = useState(true)
   const [walletError, setWalletError] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const openSettingsTab = useStore((s) => s.openSettingsTab)
+  const signOut = async () => {
+    setSigningOut(true)
+    try { await window.nt.account.signOut() } catch { setSigningOut(false) }
+  }
   useEffect(() => {
     let active = true
     const load = async () => {
@@ -54,12 +59,17 @@ export default function AccountChip() {
   }, [])
   if (!account?.authenticated) return null
   return (
-    <button type="button" onClick={() => openSettingsTab('subscription')} aria-label={L(lang, 'الحساب والاشتراك', 'Account & subscription')} className="no-drag flex items-center gap-2 px-3 t-sm text-mute transition-colors hover:text-ink" title={walletError ? L(lang, 'تعذّر تحديث الرصيد؛ قد لا تكون البيانات محدثة.', 'Could not refresh credits; the balance may be out of date.') : account.email ?? ''}>
-      {loading ? <LoaderCircle size={13} className="spin" /> : walletError ? <AlertCircle size={13} className="text-coral" /> : <Wallet size={13} />}
-      {!loading && wallet && !walletError && <span dir="ltr">{wallet.lifetime_access ? '∞' : wallet.available.toLocaleString()}</span>}
-      {walletError && <span>{L(lang, 'الرصيد غير متاح', 'Balance unavailable')}</span>}
-      <span className="max-w-[180px] truncate" dir="ltr">{account.email}</span>
-      <span className="sr-only">{L(lang, 'الحساب والرصيد المتاح', 'Account and available credits')}</span>
-    </button>
+    <span className="flex items-center gap-1">
+      <button type="button" onClick={() => openSettingsTab('subscription')} aria-label={L(lang, 'الحساب والاشتراك', 'Account & subscription')} className="no-drag flex items-center gap-2 px-3 t-sm text-mute transition-colors hover:text-ink" title={walletError ? L(lang, 'تعذّر تحديث الرصيد؛ قد لا تكون البيانات محدثة.', 'Could not refresh credits; the balance may be out of date.') : account.email ?? ''}>
+        {loading ? <LoaderCircle size={13} className="spin" /> : walletError ? <AlertCircle size={13} className="text-coral" /> : <Wallet size={13} />}
+        {!loading && wallet && !walletError && <span dir="ltr">{wallet.lifetime_access ? '∞' : wallet.available.toLocaleString()}</span>}
+        {walletError && <span>{L(lang, 'الرصيد غير متاح', 'Balance unavailable')}</span>}
+        <span className="max-w-[180px] truncate" dir="ltr">{account.email}</span>
+        <span className="sr-only">{L(lang, 'الحساب والرصيد المتاح', 'Account and available credits')}</span>
+      </button>
+      <button type="button" className="no-drag flex h-7 w-7 items-center justify-center text-mute transition-colors hover:text-ink" disabled={signingOut} onClick={() => void signOut()} aria-label={L(lang, 'تسجيل الخروج', 'Sign out')} title={L(lang, 'تسجيل الخروج', 'Sign out')}>
+        {signingOut ? <LoaderCircle size={13} className="spin" /> : <LogOut size={13} />}
+      </button>
+    </span>
   )
 }

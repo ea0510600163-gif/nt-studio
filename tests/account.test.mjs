@@ -140,3 +140,50 @@ test('openAccountCheckout يصدر تذكرة جسر ويفتح الباقات �
     assert.equal(new URLSearchParams(second.hash.slice(1)).get('plan'), null)
   } finally { globalThis.fetch = originalFetch }
 })
+
+test('فشل تجديد الجلسة العابر يُبقي الهوية، والرفض النهائي يمسح الجلسة مع بقاء البريد المحفوظ', async () => {
+  const rec = JSON.parse(store.get('account:session'))
+  assert.equal(rec.user.email, 'loop@example.test')
+  store.set('account:session', JSON.stringify({ ...rec, expires_at: Math.floor(Date.now() / 1000) - 10 }))
+  globalThis.fetch = async () => { throw new TypeError('fetch failed') }
+  try {
+    const during = await account.accountState()
+    assert.equal(during.authenticated, true)
+    assert.equal(during.email, 'loop@example.test')
+    globalThis.fetch = async () => new Response('bad refresh', { status: 400 })
+    const after = await account.accountState()
+    assert.equal(after.authenticated, false)
+    assert.equal(after.lastEmail, 'loop@example.test')
+    assert.equal(store.get('account:session'), undefined)
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test('البريد يُحفظ بعد الخروج ويُمرّر لصفحة الدخول، ومطالبة الترحيب مرة واحدة لكل جلسة', async () => {
+  let claims = 0
+  globalThis.fetch = async (url) => {
+    const u = String(url)
+    if (u.includes('/logout')) return new Response(null, { status: 204 })
+    if (u.includes('grant_type=pkce')) return Response.json({ access_token: 'access-remembered', refresh_token: 'refresh-remembered', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { email: 'remembered@example.test', email_confirmed_at: '2026-01-01' } })
+    if (u.includes('/rpc/claim_welcome_credits')) { claims++; return Response.json({ status: 'granted' }) }
+    if (u.includes('billing-wallet')) return Response.json({ plan_id: 'free', subscription_status: 'active', credits: 100, reserved: 0, available: 100, current_period_end: null })
+    throw new Error('unexpected fetch: ' + u)
+  }
+  try {
+    await account.startAccountSignIn()
+    const first = new URLSearchParams(new URL(opened).hash.slice(1))
+    assert.equal(first.get('email'), 'loop@example.test')
+    const code = 'c'.repeat(32)
+    await account.handleAccountLink(`nt-studio://account/sign-in?code=${code}&state=${first.get('state')}`)
+    assert.equal((await account.accountState()).email, 'remembered@example.test')
+    await account.accountWallet()
+    await account.accountWallet()
+    assert.equal(claims, 1)
+    await account.signOutAccount()
+    const signedOut = await account.accountState()
+    assert.equal(signedOut.authenticated, false)
+    assert.equal(signedOut.lastEmail, 'remembered@example.test')
+    await account.startAccountSignIn()
+    assert.equal(new URLSearchParams(new URL(opened).hash.slice(1)).get('email'), 'remembered@example.test')
+    await account.signOutAccount()
+  } finally { globalThis.fetch = originalFetch }
+})

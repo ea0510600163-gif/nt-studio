@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  buildModelSwitchBody,
   extractAssistantText,
   extractRetryError,
   extractUsage,
@@ -11,10 +12,15 @@ import {
   toolModelInfo
 } from '../src/main/env/opencodeToolLink.ts'
 
-test('قائمة نماذج الأداة تلتقط نماذج المزوّد المدمج فقط بلا تكرار', () => {
-  const text = ['opencode/big-pickle', 'opencode/muse-ember-1.1-free', 'zen-router/big-pickle', 'opencode/big-pickle', '  opencode/deepseek-v4.1-flash-free  ', 'deepseek/deepseek-flash'].join('\n')
-  assert.deepEqual(parseOpencodeModelLines(text), ['opencode/big-pickle', 'opencode/muse-ember-1.1-free', 'opencode/deepseek-v4.1-flash-free'])
+test('قائمة نماذج الأداة تلتقط المدمج وDeepSeek وتستبعد المخصّصة', () => {
+  const text = ['opencode/big-pickle', 'opencode/muse-ember-1.1-free', 'zen-router/big-pickle', 'opencode/big-pickle', 'deepseek/deepseek-flash', 'chutes/some/model', 'deepseek/deepseek-v4-pro'].join('\n')
+  assert.deepEqual(parseOpencodeModelLines(text), ['opencode/big-pickle', 'opencode/muse-ember-1.1-free', 'deepseek/deepseek-flash', 'deepseek/deepseek-v4-pro'])
   assert.deepEqual(parseOpencodeModelLines(''), [])
+})
+
+test('جسم تبديل نموذج الجلسة بالشكل الذي يقبله الخادم v2', () => {
+  assert.deepEqual(buildModelSwitchBody('deepseek/deepseek-flash'), { model: { id: 'deepseek-flash', providerID: 'deepseek' } })
+  assert.deepEqual(buildModelSwitchBody('opencode/muse-ember-1.1-free'), { model: { id: 'muse-ember-1.1-free', providerID: 'opencode' } })
 })
 
 test('تفكيك معرّف النموذج الكامل إلى مزوّد ونموذج', () => {

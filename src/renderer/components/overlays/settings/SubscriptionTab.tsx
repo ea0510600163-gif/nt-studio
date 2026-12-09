@@ -92,6 +92,7 @@ export default function SubscriptionTab() {
           {wallet.current_period_end && <p className="set-hint">{L(lang, 'الاشتراك الحالي حتى:', 'Current period ends:')} <strong dir="ltr">{new Intl.DateTimeFormat(lang === 'ar' ? 'ar' : 'en', { dateStyle: 'medium' }).format(new Date(wallet.current_period_end))}</strong></p>}
         </div></div>}
         {error && <p role="alert" className="set-hint">{L(lang, 'تعذّر تحديث بيانات الاشتراك؛ أخفينا الرصيد حتى لا نعرض قيمة قديمة على أنها مؤكدة.', 'Subscription details could not be refreshed; the balance is hidden so an old value is not shown as current.')}</p>}
+        {account?.authenticated && <p className="set-hint">{L(lang, `محادثاتك ورصيدك محفوظان على حسابك (${account.email ?? ''}) وينتقلان معك إلى أي جهاز تسجل الدخول فيه.`, `Your chats and credits are saved to your account (${account.email ?? ''}) and follow you to any device you sign in on.`)}</p>}
         {(!wallet || wallet.plan_id === 'free') && <div className="sub-starter">
           <div>
             <strong>{L(lang, 'Starter · 1,000 كريدت', 'Starter · 1,000 credits')}</strong>

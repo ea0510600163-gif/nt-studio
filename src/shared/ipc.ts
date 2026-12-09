@@ -56,6 +56,7 @@ export interface TestResult {
 export interface AccountState {
   authenticated: boolean
   email: string | null
+  lastEmail: string | null
   pending: boolean
   error: string | null
 }

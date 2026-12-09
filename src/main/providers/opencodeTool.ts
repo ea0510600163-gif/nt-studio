@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { parseServiceRegistration, resolveOpencodeCmd, splitToolModel, extractAssistantText, extractRetryError, extractUsage } from '../env/opencodeToolLink'
+import { parseServiceRegistration, resolveOpencodeCmd, buildModelSwitchBody, extractAssistantText, extractRetryError, extractUsage } from '../env/opencodeToolLink'
 import { abortError, errMsg } from '../util/index'
 import { LIMITS } from '../config'
 import { log, registerSecret } from '../logger'
@@ -18,7 +18,7 @@ interface OcServer {
 }
 
 let serverPromise: Promise<OcServer> | null = null
-const sessions = new Map<string, { id: string; greeted: boolean }>()
+const sessions = new Map<string, { id: string; greeted: boolean; modelKey: string }>()
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -167,7 +167,6 @@ const STABLE_TEXT_POLLS = 6
 export async function runOpenCodeTool(req: LlmRequest, h: LlmHandlers): Promise<LlmResult> {
   if (req.signal.aborted) throw abortError()
   const server = await ensureServer()
-  const { providerID, modelID } = splitToolModel(req.target.model.id)
   const key = req.sessionId ?? req.target.provider.id
   let session = sessions.get(key)
   if (!session) {
@@ -177,8 +176,16 @@ export async function runOpenCodeTool(req: LlmRequest, h: LlmHandlers): Promise<
     })
     const id = (created.data as { id?: string } | null)?.id
     if (created.status >= 400 || !id) throw new LlmError(`تعذّر إنشاء جلسة OpenCode (HTTP ${created.status})`, created.status, created.status >= 500)
-    session = { id, greeted: false }
+    session = { id, greeted: false, modelKey: '' }
     sessions.set(key, session)
+  }
+  if (session.modelKey !== req.target.model.id) {
+    const switched = await ocJson(server, `/api/session/${session.id}/model`, { method: 'POST', body: buildModelSwitchBody(req.target.model.id), signal: req.signal }).catch((e) => {
+      if (req.signal.aborted) throw abortError()
+      throw new LlmError(`تعذّر تبديل نموذج جلسة OpenCode: ${errMsg(e)}`, undefined, true)
+    })
+    if (switched.status >= 400) throw new LlmError(`رفض OpenCode تبديل النموذج (HTTP ${switched.status})`, switched.status, switched.status >= 500)
+    session.modelKey = req.target.model.id
   }
   const onAbort = () => {
     void ocJson(server, `/api/session/${session.id}/interrupt`, { method: 'POST', body: {} }).catch(() => {})
@@ -190,7 +197,7 @@ export async function runOpenCodeTool(req: LlmRequest, h: LlmHandlers): Promise<
     const promptText = session.greeted ? userText : `${req.system}\n\n---\n${userText}`
     const prompt = await ocJson(server, `/api/session/${session.id}/prompt`, {
       method: 'POST',
-      body: { model: { providerID, modelID }, text: promptText },
+      body: { text: promptText },
       signal: req.signal
     }).catch((e) => {
       if (req.signal.aborted) throw abortError()
@@ -223,9 +230,11 @@ export async function runOpenCodeTool(req: LlmRequest, h: LlmHandlers): Promise<
       await new Promise((r) => setTimeout(r, POLL_MS))
       const list = await ocJson(server, `/api/session/${session.id}/message`, { signal: req.signal }).catch(() => null)
       const items = Array.isArray(list?.data) ? (list.data as unknown[]) : []
-      const assistant = [...items].reverse().find((m) => m && typeof m === 'object' && (m as { type?: unknown }).type === 'assistant')
+      const assistants = items.filter((m) => m && typeof m === 'object' && (m as { type?: unknown }).type === 'assistant')
+      const assistant = [...assistants].reverse().find((m) => extractAssistantText(m).trim()) ?? assistants[assistants.length - 1]
       if (assistant) {
-        const retryError = extractRetryError(assistant)
+        const latest = assistants[assistants.length - 1]
+        const retryError = extractRetryError(latest)
         if (retryError) throw new LlmError(`OpenCode: ${retryError}`, 429, false)
         const text = extractAssistantText(assistant)
         if (text) {

@@ -26,6 +26,7 @@ import { promoteReasoningAnswer } from './chatItems'
 import { opencodeSessionKey } from '../providers/opencode/sessionKey'
 import { desktopController } from '../desktop/controller'
 import { executeTool } from './toolExecutor'
+import { scheduleChatPush } from '../accountSync'
 
 const emit = (e: AgentEvent) => send('agent:event', e)
 
@@ -644,6 +645,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
     for (const resolve of pendingAsks) resolve('')
     try {
       s.save()
+      scheduleChatPush(s.id)
     } catch (e) {
       log.warn('تعذّر حفظ الجلسة عند إنهاء الجولة', errMsg(e))
     }

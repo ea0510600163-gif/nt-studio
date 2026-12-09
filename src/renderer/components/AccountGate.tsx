@@ -54,9 +54,22 @@ export default function AccountGate({ children }: { children: React.ReactNode })
             {L(lang, 'أكمل تسجيل الدخول في المتصفح ثم اختر فتح Pilot.', 'Complete sign-in in your browser, then choose Open Pilot.')}
           </p>
         )}
+        {account?.lastEmail && (
+          <p role="status" className="mb-3 flex items-center justify-center gap-2 text-center t-sm text-mute">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface t-xs font-bold text-ink" aria-hidden="true">{account.lastEmail.charAt(0).toUpperCase()}</span>
+            <span dir="ltr" className="max-w-[240px] truncate">{account.lastEmail}</span>
+            <span>· {L(lang, 'آخر حساب على هذا الجهاز', 'Last account on this device')}</span>
+          </p>
+        )}
         <button className="btn btn-brass h-10 w-full justify-center" disabled={busy || (!account && !failed)} onClick={() => void signIn()}>
           {busy && <LoaderCircle size={15} className="spin" />}
-          {busy ? L(lang, 'جارٍ فتح المتصفح…', 'Opening browser…') : account?.pending ? L(lang, 'إعادة فتح تسجيل الدخول', 'Reopen sign-in') : L(lang, 'تسجيل الدخول', 'Sign in')}
+          {busy
+            ? L(lang, 'جارٍ فتح المتصفح…', 'Opening browser…')
+            : account?.pending
+              ? L(lang, 'إعادة فتح تسجيل الدخول', 'Reopen sign-in')
+              : account?.lastEmail
+                ? L(lang, `المتابعة بـ ${account.lastEmail}`, `Continue as ${account.lastEmail}`)
+                : L(lang, 'تسجيل الدخول', 'Sign in')}
         </button>
       </div>
     </div>

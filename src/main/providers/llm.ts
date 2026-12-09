@@ -37,6 +37,10 @@ export async function callLlm(req: LlmRequest, h: LlmHandlers): Promise<LlmResul
     const { runOpenCodeTool } = await import('./opencodeTool')
     return finishCall(req, runOpenCodeTool(req, h))
   }
+  if (req.target.provider.tool === 'cline') {
+    const { runClineTool } = await import('./clineTool')
+    return finishCall(req, runClineTool(req, h))
+  }
   const native = req.target.model.tools && req.tools.length > 0
   const onThinking = h.onThinking ?? (() => {})
   const onToolStart = h.onToolStart ?? (() => {})

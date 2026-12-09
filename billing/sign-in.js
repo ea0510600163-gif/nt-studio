@@ -51,6 +51,8 @@ const status = document.getElementById('auth-status')
 delete status.dataset.text
 const emailForm = document.getElementById('email-form')
 const email = document.getElementById('email')
+const rememberedEmail = fragment.get('email') ?? ''
+if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rememberedEmail) && rememberedEmail.length <= 254) email.value = rememberedEmail
 const submitEmail = document.getElementById('email-submit')
 const google = document.getElementById('google')
 const github = document.getElementById('github')

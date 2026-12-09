@@ -11,10 +11,11 @@ const SIGN_IN_URL = 'https://ea0510600163-gif.github.io/nt-studio-billing/sign-i
 const SESSION_KEY = 'account:session'
 const FLOW_KEY = 'account:flow'
 const DEVICE_KEY = 'account:device-key'
+const LAST_EMAIL_KEY = 'account:last-email'
 const FLOW_DURATION = 20 * 60 * 1000
 const LICENSE = /^[A-Za-z0-9-]{8,64}$/
 
-type AccountSession = { access_token: string; refresh_token: string; expires_at: number; user: { email: string; email_confirmed_at: string } }
+type AccountSession = { access_token: string; refresh_token: string; expires_at: number; user: { id?: string; email: string; email_confirmed_at: string } }
 type AccountFlow = { verifier: string; state: string; expires: number }
 let error: string | null = null
 let refreshPromise: Promise<AccountSession> | null = null
@@ -24,13 +25,48 @@ let flowGeneration = 0
 let signInServer: Server | null = null
 let signInUrl: string | null = null
 let walletRefreshTimer: ReturnType<typeof setTimeout> | null = null
+let cachedDeviceKey: string | null = null
+let welcomeClaimKey: string | null = null
 
 function deviceKey(): string {
+  if (cachedDeviceKey) return cachedDeviceKey
   const saved = readSecret(DEVICE_KEY)
-  if (saved && /^[a-f0-9]{64}$/i.test(saved)) return saved
+  if (saved && /^[a-f0-9]{64}$/i.test(saved)) {
+    cachedDeviceKey = saved
+    return saved
+  }
   const key = randomBytes(32).toString('hex')
-  saveSecret(DEVICE_KEY, key)
+  try {
+    saveSecret(DEVICE_KEY, key)
+  } catch (e) {
+    log.warn('تعذّر حفظ مفتاح الجهاز', e instanceof Error ? e.message : String(e))
+  }
+  cachedDeviceKey = key
   return key
+}
+
+function readLastEmail(): string | null {
+  try {
+    const saved = readSecret(LAST_EMAIL_KEY)
+    return saved && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(saved) && saved.length <= 254 ? saved : null
+  } catch {
+    return null
+  }
+}
+
+function rememberEmail(email: string): void {
+  try {
+    saveSecret(LAST_EMAIL_KEY, email)
+  } catch (e) {
+    log.warn('تعذّر حفظ بريد آخر حساب', e instanceof Error ? e.message : String(e))
+  }
+}
+
+function isTransientAuthError(e: unknown): boolean {
+  if (e instanceof TypeError) return true
+  const message = e instanceof Error ? e.message : String(e)
+  const name = e instanceof Error ? e.name : ''
+  return name === 'AbortError' || name === 'TimeoutError' || /account_auth_(408|425|429|5\d\d)$/.test(message)
 }
 
 function readStored<T>(key: string): T | null {
@@ -68,6 +104,14 @@ async function session(): Promise<AccountSession | null> {
       if (generation !== currentGeneration) throw new Error('account_session_changed')
       saveSecret(SESSION_KEY, JSON.stringify(next))
       return next
+    }).catch((e: unknown) => {
+      if (generation !== currentGeneration) throw new Error('account_session_changed')
+      if (isTransientAuthError(e)) {
+        log.warn('تعذّر تجديد جلسة الحساب مؤقتاً — أُبقي الهوية وأعيد المحاولة لاحقاً', e instanceof Error ? e.message : String(e))
+        return saved
+      }
+      deleteSecret(SESSION_KEY)
+      throw e
     }).finally(() => { if (refreshPromise === pending) refreshPromise = null })
     refreshPromise = pending
   }
@@ -76,6 +120,15 @@ async function session(): Promise<AccountSession | null> {
 
 export async function accountAccessToken(): Promise<string | null> {
   return (await session())?.access_token ?? null
+}
+
+export async function accountUserId(): Promise<string | null> {
+  try {
+    const saved = readStored<AccountSession>(SESSION_KEY)
+    return saved && validSession(saved) && typeof saved.user.id === 'string' && saved.user.id ? saved.user.id : null
+  } catch {
+    return null
+  }
 }
 
 export async function accountMadarHeaders(): Promise<Record<string, string>> {
@@ -131,12 +184,14 @@ export function scheduleAccountWalletRefresh(): void {
 }
 
 export async function accountState(): Promise<AccountState> {
+  const lastEmail = readLastEmail()
   try {
     const saved = await session()
-    const flow = readStored<AccountFlow>(FLOW_KEY)
-    return { authenticated: !!saved, email: saved?.user.email ?? null, pending: !!flow && flow.expires > Date.now(), error }
+    let flow: AccountFlow | null = null
+    try { flow = readStored<AccountFlow>(FLOW_KEY) } catch { flow = null }
+    return { authenticated: !!saved, email: saved?.user.email ?? null, lastEmail: saved?.user.email ?? lastEmail, pending: !!flow && flow.expires > Date.now(), error }
   } catch {
-    return { authenticated: false, email: null, pending: false, error: 'account_unavailable' }
+    return { authenticated: false, email: null, lastEmail, pending: false, error: 'account_unavailable' }
   }
 }
 
@@ -161,16 +216,20 @@ function resultPage(ok: boolean): string {
 async function completeSignIn(code: string, state: string): Promise<boolean> {
   const flow = readStored<AccountFlow>(FLOW_KEY)
   if (!flow || flow.expires <= Date.now() || !/^[A-Za-z0-9_-]{16,128}$/.test(code) || !/^[A-Za-z0-9_-]{43}$/.test(state) || !/^[A-Za-z0-9_-]{43}$/.test(flow.state) || !timingSafeEqual(Buffer.from(state), Buffer.from(flow.state))) return false
-  deleteSecret(FLOW_KEY)
-  closeSignInServer()
   const currentGeneration = flowGeneration
   try {
     const next = await tokenRequest({ auth_code: code, code_verifier: flow.verifier }, 'pkce')
     if (flowGeneration !== currentGeneration) return false
+    deleteSecret(FLOW_KEY)
+    closeSignInServer()
     generation++
     saveSecret(SESSION_KEY, JSON.stringify(next))
+    rememberEmail(next.user.email)
     error = null
     await notify()
+    void import('./accountSync')
+      .then((m) => m.onAccountSignedIn())
+      .catch((e) => log.warn('تعذّرت مزامنة محادثات الحساب بعد الدخول', e instanceof Error ? e.message : String(e)))
     return true
   } catch {
     if (flowGeneration !== currentGeneration) return false
@@ -181,7 +240,14 @@ async function completeSignIn(code: string, state: string): Promise<boolean> {
 }
 
 async function handleLoopback(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+  let url: URL
+  try {
+    url = new URL(req.url ?? '/', 'http://127.0.0.1')
+  } catch {
+    res.writeHead(400)
+    res.end()
+    return
+  }
   if (url.pathname !== '/') {
     res.writeHead(404)
     res.end()
@@ -192,7 +258,6 @@ async function handleLoopback(req: IncomingMessage, res: ServerResponse): Promis
   const ok = await completeSignIn(code, state).catch(() => false)
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
   res.end(resultPage(ok))
-  closeSignInServer()
 }
 
 export async function startAccountSignIn(): Promise<void> {
@@ -230,7 +295,8 @@ export async function startAccountSignIn(): Promise<void> {
   }, FLOW_DURATION)
   timer.unref()
   const url = new URL(SIGN_IN_URL)
-  url.hash = new URLSearchParams({ challenge, state, port: String(port) }).toString()
+  const remembered = readLastEmail()
+  url.hash = new URLSearchParams({ challenge, state, port: String(port), ...(remembered ? { email: remembered } : {}) }).toString()
   signInUrl = url.href
   const failure = await openExternalUrl(signInUrl)
   if (failure) {
@@ -264,14 +330,18 @@ export async function signOutAccount(): Promise<void> {
   deleteSecret(FLOW_KEY)
   error = null
   await notify()
-  if (refreshFailed) throw new Error('account_sign_out_remote_failed')
+  if (refreshFailed) log.warn('تعذّر قراءة الجلسة الحالية قبل الخروج — أُكمل الخروج محلياً')
   if (current) {
-    const response = await fetch(`${ACCOUNT_SERVICE_URL}/auth/v1/logout?scope=local`, {
-      method: 'POST',
-      headers: { apikey: ACCOUNT_PUBLISHABLE_KEY, authorization: `Bearer ${current.access_token}` },
-      signal: AbortSignal.timeout(15000)
-    })
-    if (!response.ok && response.status !== 401) throw new Error('account_sign_out_failed')
+    try {
+      const response = await fetch(`${ACCOUNT_SERVICE_URL}/auth/v1/logout?scope=local`, {
+        method: 'POST',
+        headers: { apikey: ACCOUNT_PUBLISHABLE_KEY, authorization: `Bearer ${current.access_token}` },
+        signal: AbortSignal.timeout(15000)
+      })
+      if (!response.ok && response.status !== 401) log.warn(`تعذّر إبطال الجلسة عن بُعد (HTTP ${response.status}) — الخروج المحلي اكتمل`)
+    } catch (e) {
+      log.warn('تعذّر إبطال الجلسة عن بُعد — الخروج المحلي اكتمل', e instanceof Error ? e.message : String(e))
+    }
   }
 }
 
@@ -280,15 +350,23 @@ export async function accountWallet(): Promise<AccountWallet> {
     const token = await accountAccessToken()
     if (!token) throw new Error('account_required')
     const headers = { apikey: ACCOUNT_PUBLISHABLE_KEY, authorization: `Bearer ${token}`, 'content-type': 'application/json' }
-    const claim = await fetch(`${ACCOUNT_SERVICE_URL}/rest/v1/rpc/claim_welcome_credits`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ p_device_key: deviceKey() }),
-      signal: AbortSignal.timeout(15000)
-    })
-    if (!claim.ok) throw new Error('account_welcome_unavailable')
-    const grant = await claim.json() as { status?: unknown }
-    if (!grant || !['granted', 'already_claimed', 'temporarily_unavailable'].includes(String(grant.status))) throw new Error('account_welcome_invalid')
+    const claimKey = `${generation}:${token.slice(0, 12)}`
+    if (welcomeClaimKey !== claimKey) {
+      try {
+        const claim = await fetch(`${ACCOUNT_SERVICE_URL}/rest/v1/rpc/claim_welcome_credits`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ p_device_key: deviceKey() }),
+          signal: AbortSignal.timeout(15000)
+        })
+        if (!claim.ok) throw new Error('account_welcome_unavailable')
+        const grant = await claim.json() as { status?: unknown }
+        if (grant && ['granted', 'already_claimed'].includes(String(grant.status))) welcomeClaimKey = claimKey
+        else if (!grant || String(grant.status) !== 'temporarily_unavailable') throw new Error('account_welcome_invalid')
+      } catch (e) {
+        log.warn('تعذّرت مطالبة رصيد الترحيب — أكمل جلب المحفظة', e instanceof Error ? e.message : String(e))
+      }
+    }
     const response = await fetch(`${ACCOUNT_SERVICE_URL}/functions/v1/billing-wallet`, {
       method: 'POST',
       headers,

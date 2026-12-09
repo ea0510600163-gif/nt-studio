@@ -32,6 +32,7 @@ import {
   splitToolModel,
   toolModelInfo
 } from './opencodeToolLink'
+import { CLINE_TOOL_AGENT_ID, CLINE_TOOL_NAME, CLINE_TOOL_PROVIDER_ID, clineModelInfo, parseClineModels, resolveToolCmd } from './clineToolLink'
 
 const readText = (path: string): string | null => {
   try {
@@ -128,9 +129,55 @@ async function scanOpenCodeTool(): Promise<LocalAgentInfo> {
   }
 }
 
+function clineProvidersPath(): string {
+  const root = process.env.CLINE_DIR ? join(process.env.CLINE_DIR, 'data') : join(homedir(), '.cline', 'data')
+  return join(root, 'settings', 'providers.json')
+}
+
+function listClineModels(): string[] {
+  const text = readText(clineProvidersPath())
+  return text ? parseClineModels(text) : []
+}
+
+async function scanClineTool(): Promise<LocalAgentInfo> {
+  const installed = !!resolveToolCmd('cline')
+  const modelIds = listClineModels()
+  const linked = getProvider(CLINE_TOOL_PROVIDER_ID)
+  return {
+    id: CLINE_TOOL_AGENT_ID,
+    name: CLINE_TOOL_NAME,
+    installed,
+    signedIn: installed,
+    account: null,
+    detail: modelIds.length ? null : 'no_models',
+    providerId: linked?.id ?? null,
+    linkedModelIds: linked?.models.map((m) => m.id) ?? [],
+    models: modelIds.map((id) => {
+      const inferred = inferModel(id)
+      return { id, name: id, free: false, vision: inferred.vision, contextWindow: inferred.contextWindow, maxOutput: inferred.maxOutput }
+    })
+  }
+}
+
+async function linkClineTool(modelIds: string[]): Promise<ProviderPublic> {
+  if (!resolveToolCmd('cline')) throw new Error('أداة Cline غير مثبّتة على هذا الجهاز')
+  const wanted = new Set(modelIds)
+  const models = listClineModels().filter((id) => wanted.has(id)).map(clineModelInfo)
+  if (!models.length) throw new Error('اختر نموذجاً واحداً على الأقل')
+  return saveProvider({
+    id: CLINE_TOOL_PROVIDER_ID,
+    name: CLINE_TOOL_NAME,
+    baseUrl: 'http://127.0.0.1',
+    apiStyle: 'openai',
+    apiKey: '',
+    models,
+    tool: 'cline'
+  })
+}
+
 export async function scanLocalAgents(): Promise<LocalAgentInfo[]> {
-  const [deepAi, openCode] = await Promise.all([scanDeepAi(), scanOpenCodeTool()])
-  return [deepAi, openCode]
+  const [deepAi, openCode, cline] = await Promise.all([scanDeepAi(), scanOpenCodeTool(), scanClineTool()])
+  return [deepAi, openCode, cline]
 }
 
 async function linkDeepAi(modelIds: string[]): Promise<ProviderPublic> {
@@ -170,5 +217,6 @@ async function linkOpenCodeTool(modelIds: string[]): Promise<ProviderPublic> {
 export async function linkLocalAgent(agentId: string, modelIds: string[]): Promise<ProviderPublic> {
   if (agentId === DEEPAI_AGENT_ID) return linkDeepAi(modelIds)
   if (agentId === OPENCODE_TOOL_AGENT_ID) return linkOpenCodeTool(modelIds)
+  if (agentId === CLINE_TOOL_AGENT_ID) return linkClineTool(modelIds)
   throw new Error('أداة غير معروفة')
 }

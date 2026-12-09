@@ -12,13 +12,19 @@ export function parseOpencodeModelLines(text: string): string[] {
   const seen = new Set<string>()
   for (const raw of String(text ?? '').split(/\r?\n/)) {
     const line = raw.trim()
-    if (!line.startsWith('opencode/')) continue
-    const id = line.slice('opencode/'.length).trim()
-    if (!id || seen.has(id)) continue
+    const match = line.match(/^(opencode|deepseek)\/(.+)$/)
+    if (!match) continue
+    const id = `${match[1]}/${match[2].trim()}`
+    if (seen.has(id)) continue
     seen.add(id)
-    out.push(`opencode/${id}`)
+    out.push(id)
   }
   return out
+}
+
+export function buildModelSwitchBody(fullId: string): { model: { id: string; providerID: string } } {
+  const { providerID, modelID } = splitToolModel(fullId)
+  return { model: { id: modelID, providerID } }
 }
 
 export function splitToolModel(fullId: string): { providerID: string; modelID: string } {
