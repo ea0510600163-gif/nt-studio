@@ -374,8 +374,9 @@ export async function accountWallet(): Promise<AccountWallet> {
           signal: AbortSignal.timeout(15000)
         })
         if (!claim.ok) throw new Error('account_welcome_unavailable')
-        const grant = await claim.json() as { status?: unknown }
+        const grant = await claim.json() as { status?: unknown; credits?: unknown }
         if (grant && ['granted', 'already_claimed'].includes(String(grant.status))) welcomeClaimKey = claimKey
+        if (grant && String(grant.status) === 'granted') send('account:welcome-granted', { credits: Number.isSafeInteger(grant.credits) ? grant.credits as number : 100 })
         else if (!grant || String(grant.status) !== 'temporarily_unavailable') throw new Error('account_welcome_invalid')
       } catch (e) {
         log.warn('تعذّرت مطالبة رصيد الترحيب — أكمل جلب المحفظة', e instanceof Error ? e.message : String(e))

@@ -32,6 +32,7 @@ export const EVENT_CHANNELS = [
   'agent:event',
   'account:changed',
   'account:wallet-changed',
+  'account:welcome-granted',
   'preview:state',
   'computer:state',
   'computer:hud',

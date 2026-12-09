@@ -77,6 +77,7 @@ test('wallet refresh emits a current balance and reports unavailable responses',
     const wallet = await account.accountWallet()
     assert.equal(wallet.available, 900)
     assert.deepEqual(walletEvents.at(-1), { wallet, error: null })
+    assert.deepEqual(events.filter((e) => e && typeof e === 'object' && 'credits' in e && !('wallet' in e)), [{ credits: 1000 }])
     globalThis.fetch = async (url) => String(url).includes('/rpc/claim_welcome_credits')
       ? Response.json({ status: 'already_claimed' })
       : new Response('unavailable', { status: 503 })

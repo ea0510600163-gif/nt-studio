@@ -12,10 +12,17 @@ export default function AccountChip() {
   const [walletError, setWalletError] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const openSettingsTab = useStore((s) => s.openSettingsTab)
+  const notify = useStore((s) => s.notify)
   const signOut = async () => {
     setSigningOut(true)
     try { await window.nt.account.signOut() } catch { setSigningOut(false) }
   }
+  useEffect(() => {
+    const offWelcome = window.nt.on<{ credits: number }>('account:welcome-granted', (event) => {
+      notify(lang === 'ar' ? `حصلت على ${event.credits.toLocaleString('ar')} كريديت مجاناً لبدء التجربة` : `You received ${event.credits.toLocaleString()} free credits to get started`, 'info')
+    })
+    return offWelcome
+  }, [lang, notify])
   useEffect(() => {
     let active = true
     const load = async () => {

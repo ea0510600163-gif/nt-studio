@@ -21,10 +21,13 @@ test('المزوّدون الجاهزون يغطون المنصات المطلو
     Grok: 'https://api.x.ai/v1',
     Groq: 'https://api.groq.com/openai/v1',
     Mistral: 'https://api.mistral.ai/v1',
+    Meta: 'https://api.meta.ai/v1',
     OpenRouter: 'https://openrouter.ai/api/v1'
   }
   for (const [name, baseUrl] of Object.entries(expected)) assert.equal(at(name)?.baseUrl, baseUrl, name)
-  assert.equal(PRESETS.length, 14)
+  assert.equal(PRESETS.length, 15)
+  assert.equal(at('Meta')?.apiStyle, 'openai')
+  assert.equal(at('Meta')?.models[0]?.id, 'muse-ember-1.1')
   assert.equal(at('Madar')?.apiStyle, 'openai')
   assert.equal(at('Madar')?.models[0]?.id, 'nt-studio-madar')
   assert.equal(at('Madar')?.models[0]?.maxOutput, 20_000)

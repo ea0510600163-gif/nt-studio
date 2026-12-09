@@ -146,6 +146,16 @@ export const PRESETS: Preset[] = [
     ]
   },
   {
+    name: 'Meta',
+    baseUrl: 'https://api.meta.ai/v1',
+    apiStyle: 'openai',
+    keyUrl: 'https://dev.meta.ai/api/auth/login',
+    docsUrl: 'https://dev.meta.ai/docs/authentication',
+    models: [
+      m('muse-ember-1.1', 1_048_576, 524_288, { vision: true, cost: { input: 0.07, output: 0.35, cacheRead: 0.002 } })
+    ]
+  },
+  {
     name: 'OpenRouter',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiStyle: 'openai',

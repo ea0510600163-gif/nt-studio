@@ -26,6 +26,8 @@ const copy = {
   exchange: ['جارٍ تأكيد تسجيل الدخول…', 'Confirming sign-in…'],
   desktopReady: ['تم التحقق من بريدك. افتح Pilot الآن لإكمال الربط.', 'Email verified. Open Pilot now to finish connecting.'],
   signedIn: ['تم تسجيل الدخول بنجاح. أهلًا بك في Pilot!', 'Signed in successfully. Welcome to Pilot!'],
+  welcomeGranted: ['أهلاً بك في Pilot! حصلت على 100 كريديت مجاناً للبدء — موجودة الآن في حسابك داخل التطبيق ونسخة الويب.', 'Welcome to Pilot! You received 100 free credits to get started — they are in your account now, in the app and on the web.'],
+  openWeb: ['فتح نسخة الويب', 'Open web app'],
   open: ['فتح Pilot', 'Open Pilot'],
   continue: ['تابع مراجعة الباقة', 'Continue to plan review'],
   opening: ['جارٍ فتح صفحة الدفع بأمان…', 'Opening secure checkout…'],
@@ -60,6 +62,7 @@ const github = document.getElementById('github')
 const options = document.getElementById('auth-options')
 const actions = document.getElementById('auth-actions')
 const openStudio = document.getElementById('open-studio')
+const openWeb = document.getElementById('open-web')
 const continuePlan = document.getElementById('continue-plan')
 const rememberedHint = document.getElementById('remembered-hint')
 let statusKey = 'loading'
@@ -162,6 +165,27 @@ emailForm.addEventListener('submit', async (event) => {
   }
 })
 
+async function claimWelcome(token) {
+  try {
+    let device = localStorage.getItem('nt.browser-device')
+    if (!/^[a-f0-9]{64}$/.test(device ?? '')) {
+      device = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('')
+      localStorage.setItem('nt.browser-device', device)
+    }
+    const response = await fetch(SUPABASE_URL + '/rest/v1/rpc/claim_welcome_credits', {
+      method: 'POST',
+      headers: { apikey: PUBLISHABLE_KEY, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({ p_device_key: device }),
+      signal: AbortSignal.timeout(10000)
+    })
+    if (!response.ok) return false
+    const grant = await response.json()
+    return grant?.status === 'granted'
+  } catch {
+    return false
+  }
+}
+
 async function finishSignIn() {
   const pending = getFlow()
   if (!pending || !/^[A-Za-z0-9_-]{16,128}$/.test(code ?? '')) {
@@ -190,10 +214,19 @@ async function finishSignIn() {
   const data = await response.json()
   if (typeof data.access_token !== 'string' || !data.user?.email_confirmed_at) throw new Error('unverified_session')
   session = data.access_token
+  try {
+    localStorage.setItem('nt.browser-session', JSON.stringify({
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      expires_at: data.expires_at,
+      email: data.user.email
+    }))
+  } catch {}
   pendingPlan = pending.plan
   actions.hidden = false
   continuePlan.hidden = !pendingPlan
-  announce('signedIn')
+  if (openWeb) openWeb.hidden = false
+  announce((await claimWelcome(session)) ? 'welcomeGranted' : 'signedIn')
 }
 
 continuePlan.addEventListener('click', async () => {
