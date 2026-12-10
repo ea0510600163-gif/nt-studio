@@ -119,15 +119,10 @@ function stuckWarning(kind: string, x?: number, y?: number): string {
 
 export class ActionCycleGuard {
   private sig: string | null = null
-  private lastKind = ''
   private lastX: number | undefined
   private lastY: number | undefined
   private repeats = 0
   private unchanged = 0
-
-  get current(): { sig: string | null; kind: string; x?: number; y?: number; repeats: number; unchangedRepeats: number } {
-    return { sig: this.sig, kind: this.lastKind, x: this.lastX, y: this.lastY, repeats: this.repeats, unchangedRepeats: this.unchanged }
-  }
 
   preflight(kind: string, x?: number, y?: number, sig?: string): CycleVerdict {
     const same = this.sig !== null && (sig ?? this.sig) === this.sig
@@ -153,7 +148,6 @@ export class ActionCycleGuard {
       this.repeats = 1
       this.unchanged = changed ? 0 : 1
     }
-    this.lastKind = kind
     this.lastX = x
     this.lastY = y
     const verdict: CycleVerdict = {
@@ -173,7 +167,6 @@ export class ActionCycleGuard {
 
   reset(): void {
     this.sig = null
-    this.lastKind = ''
     this.lastX = undefined
     this.lastY = undefined
     this.repeats = 0

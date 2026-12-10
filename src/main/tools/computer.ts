@@ -1,5 +1,6 @@
 import { shell } from 'electron'
 import { ROBOT_POSES, type RobotPoseName } from '@shared/types'
+import { ROBOT_ACTION_POSE } from '@shared/robotPoseMap'
 import { externalUrlVerdict } from '../util/externalUrl'
 import { desktopController, type ComputerStepInput } from '../desktop/controller'
 import { sleep } from '../util/index'
@@ -8,7 +9,7 @@ import { Tool, fail, ok, schema, type ToolContext } from './types'
 const poseProperty = {
   type: 'string',
   enum: [...ROBOT_POSES],
-  description: 'Robot pose displayed during this action'
+  description: 'Robot pose displayed during this action. Leave unset to auto-select the pose for this action.'
 }
 
 export const computerTools: Tool[] = [
@@ -16,9 +17,9 @@ export const computerTools: Tool[] = [
     name: 'computer',
     phase: 'acting',
     description:
-      'Operate the real Windows desktop. Results include a fresh screenshot (physical screen scaled to the ENVIRONMENT image size, cursor crosshair + 100px rulers). ' +
-      'Actions: screenshot, inspect_ui (list interactive UI Automation elements of the active window with exact coordinates), left/double/triple/right/middle click, mouse_move, left_click_drag, left_mouse_down/up, type (Unicode text with optional clear and submit), key/hold_key, scroll, wait, cursor_position, zoom (enlarged region crop listing its interactive elements), batch (sequential steps in one call), clipboard_read, clipboard_write, open_app (launch any Windows application by name/alias/path, e.g. Paint), open_url, focus_window, list_windows, minimize_studio, restore_studio. ' +
-      'target:"visible element label" resolves the element through Windows UI Automation; coordinate:[x,y] refers to the screenshot pixel space.',
+      'Operate the real Windows desktop. Results include a fresh screenshot (physical screen scaled to the ENVIRONMENT image size; red/cyan crosshair = the user physical system cursor, pink corner brackets = the robot hand tip, plus 100px rulers). The robot itself is the agent pointer: its tip glides to every target without moving the user system cursor; mouse_move moves only the robot; clicks/scrolls place the system cursor at the target for a few milliseconds only and restore the user cursor immediately after, without ever dragging it along; drags move the system cursor only during the drag itself and restore the user cursor right after release; if the user grabs their mouse mid-action, the agent yields instantly instead of fighting it; results say which cursor was used. ' +
+      'Actions: screenshot, inspect_ui (list interactive UI Automation elements of the active window with role, bounds, enabled state, supported patterns invoke/setValue, current value, and a short-lived element_ref), invoke_element (activate via InvokePattern when supported, without moving the system cursor), set_value (assign a field value via ValuePattern when writable, without typing or Enter), wait_for (wait until an element exists/is enabled/disappears within timeout_ms), left/double/triple/right/middle click, repeat_click (same left click repeated N times with repeat_gap_ms), move_sequence/click_sequence (visit or click up to 24 path points sequentially in ONE call with a small gap between points), mouse_move, left_click_drag (straight or polyline via path:[[x,y],...] up to 12 points), left_mouse_down/up, type (Unicode text with optional clear and submit), key/hold_key, scroll, wait, cursor_position (system cursor position; does not move the hand), zoom (enlarged region crop plus a quantized color grid with a legend mapping each color code to its exact full-screen center coordinate — use it to click canvas swatches/palette colors precisely instead of re-zooming to estimate percentages), batch (up to 25 sequential steps in ONE call with a single final screenshot — strongly preferred for any predictable multi-step sequence such as open app, wait_for, click, type, key, instead of one tool call per step; per-step delay_ms waits before that step, repeat+repeat_gap_ms repeats a step, fast:true skips robot glide/settle waits between steps for macro speed; failures report the step index, repeat index, and how many steps completed), clipboard_read, clipboard_write, open_app (launch any Windows application by name/alias/path, e.g. Paint), open_url, focus_window, list_windows, minimize_studio, restore_studio. ' +
+      'target:"visible element label" resolves the element through Windows UI Automation; element_ref comes from the latest inspect_ui and is valid only for that scan and window; coordinate:[x,y] refers to the screenshot pixel space. Results report the execution method, whether the system cursor was used, what could be verified, and timing (find/exec/screenshot/total).',
     schema: schema(
       {
         action: {
@@ -27,12 +28,18 @@ export const computerTools: Tool[] = [
             'screenshot',
             'inspect_ui',
             'ui_map',
+            'invoke_element',
+            'set_value',
+            'wait_for',
             'left_click',
             'click',
             'double_click',
             'triple_click',
             'right_click',
             'middle_click',
+            'repeat_click',
+            'move_sequence',
+            'click_sequence',
             'mouse_move',
             'left_click_drag',
             'drag',
@@ -65,6 +72,23 @@ export const computerTools: Tool[] = [
         target: {
           type: 'string',
           description: 'Optional UI element label/name to target directly via Windows UI Automation using its accessible name. Can be used alone or alongside coordinate:[x,y] as fallback.'
+        },
+        element_ref: {
+          type: 'string',
+          description: 'Short-lived reference from the latest inspect_ui output (e.g. "e3-5"), bound to that scan and window. Use for invoke_element/set_value/wait_for when names repeat. A stale ref is refused without executing on any substitute element.'
+        },
+        value: {
+          type: 'string',
+          description: 'For action="set_value": the complete value to assign via ValuePattern (no typing, no Enter). Distinct from text used by type.'
+        },
+        condition: {
+          type: 'string',
+          enum: ['exists', 'enabled', 'gone'],
+          description: 'For action="wait_for": condition to wait for (default "exists")'
+        },
+        timeout_ms: {
+          type: 'number',
+          description: 'For action="wait_for": max wait in milliseconds (default 8000, max 60000)'
         },
         window: {
           type: 'string',
@@ -132,7 +156,33 @@ export const computerTools: Tool[] = [
         steps: {
           type: 'array',
           items: { type: 'object' },
-          description: 'Optional sequence of desktop steps to execute in a single turn (for action="batch")'
+          description: 'Optional sequence of desktop steps to execute in a single turn (for action="batch"). Each step may carry delay_ms (wait before it), repeat (1-20 executions), repeat_gap_ms (pause between repeats), fast (skip glide/settle waits)'
+        },
+        delay_ms: {
+          type: 'number',
+          description: 'For batch steps: wait this many ms before the step (max 60000). For repeat_click: default gap between clicks when repeat_gap_ms is absent'
+        },
+        repeat: {
+          type: 'number',
+          description: 'For batch steps: execute this step N times (1-20). For repeat_click: number of clicks (1-20, default 3); amount is also accepted as count'
+        },
+        repeat_gap_ms: {
+          type: 'number',
+          description: 'Pause in ms between repeats of a batch step, or between repeat_click clicks (0-5000, default 300 for repeat_click)'
+        },
+        fast: {
+          type: 'boolean',
+          description: 'For batch (applies to all steps unless a step overrides): skip robot glide and settle waits between steps for macro speed. The final screenshot still arrives'
+        },
+        path: {
+          type: 'array',
+          items: { type: 'array', items: { type: 'number' } },
+          description: 'Polyline of [x,y] points in screenshot space. For drag: 2-12 points, first is press point, last is release point (overrides straight interpolation; coordinate may be omitted). For move_sequence/click_sequence: up to 24 sequential points visited/clicked in ONE call with repeat_gap_ms (or delay_ms) pause between points'
+        },
+        regions: {
+          type: 'array',
+          items: { type: 'array', items: { type: 'number' } },
+          description: 'For zoom or screenshot: multiple [x1,y1,x2,y2] regions (2-6) captured in ONE call and returned as one labeled montage image with a color-grid legend and coordinates per region — instead of one zoom/screenshot call per place'
         },
         thought: {
           type: 'string',
@@ -190,6 +240,10 @@ export const computerTools: Tool[] = [
             start_x: i.start_x != null ? Number(i.start_x) : undefined,
             start_y: i.start_y != null ? Number(i.start_y) : undefined,
             target: i.target != null ? String(i.target) : undefined,
+            element_ref: i.element_ref != null ? String(i.element_ref) : undefined,
+            value: i.value != null ? String(i.value) : undefined,
+            condition: i.condition === 'enabled' || i.condition === 'gone' ? i.condition : i.condition === 'exists' ? 'exists' : undefined,
+            timeout_ms: i.timeout_ms != null ? Number(i.timeout_ms) : undefined,
             window: i.window != null ? String(i.window) : undefined,
             region: Array.isArray(i.region) ? i.region.map((n: unknown) => Number(n)) : undefined,
             text: i.text != null ? String(i.text) : undefined,
@@ -201,6 +255,24 @@ export const computerTools: Tool[] = [
             amount: i.amount != null ? Number(i.amount) : undefined,
             duration: i.duration != null ? Number(i.duration) : undefined,
             steps: Array.isArray(i.steps) ? (i.steps as ComputerStepInput[]) : undefined,
+            delay_ms: i.delay_ms != null ? Number(i.delay_ms) : undefined,
+            repeat: i.repeat != null ? Number(i.repeat) : undefined,
+            repeat_gap_ms: i.repeat_gap_ms != null ? Number(i.repeat_gap_ms) : undefined,
+            fast: !!i.fast,
+            regions: Array.isArray(i.regions)
+              ? (i.regions as unknown[])
+                  .filter((r) => Array.isArray(r) && r.length >= 4)
+                  .slice(0, 6)
+                  .map((r) => (r as unknown[]).slice(0, 4).map((v) => Number(v)) as number[])
+                  .filter((r) => r.every((v) => Number.isFinite(v)))
+              : undefined,
+            path: Array.isArray(i.path)
+              ? (i.path as unknown[])
+                  .filter((p) => Array.isArray(p) && p.length >= 2)
+                  .slice(0, 24)
+                  .map((p) => [Number((p as unknown[])[0]), Number((p as unknown[])[1])] as [number, number])
+                  .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))
+              : undefined,
             thought: i.thought != null ? String(i.thought) : undefined
           },
           ctx.signal
@@ -290,15 +362,7 @@ async function runAppAction(i: Record<string, any>, ctx: ToolContext, act: strin
   }
   desktopController.setStatus('acting')
   const minStudio = i.minimize_studio !== false
-  const poseFor: Record<string, RobotPoseName> = {
-    open_app: 'wrench',
-    open_url: 'globe',
-    focus_window: 'monitor',
-    list_windows: 'search',
-    minimize_studio: 'hero',
-    restore_studio: 'hero'
-  }
-  desktopController.setPose((i.pose as RobotPoseName | undefined) ?? poseFor[act] ?? 'hero', act)
+  desktopController.setPose((i.pose as RobotPoseName | undefined) ?? ROBOT_ACTION_POSE[act] ?? 'hero', act)
   if (ctx.signal?.aborted) return fail('أُلغي الإجراء.')
       try {
         if (act === 'list_windows') {
@@ -359,12 +423,21 @@ async function runAppAction(i: Record<string, any>, ctx: ToolContext, act: strin
           if (!url) return fail('حدّد url: الرابط المطلوب فتحه.')
           const verdict = externalUrlVerdict(url)
           if (!verdict.ok) return fail(`${verdict.reason}: ${url}`)
+          const beforeTitle = await desktopController.foregroundTitle()
           try {
             await shell.openExternal(verdict.url)
           } catch (e) {
             return fail(`تعذّر فتح الرابط: ${(e as Error).message}`)
           }
-          await sleep(900)
+          const openDeadline = Date.now() + 2500
+          await sleep(250, ctx.signal).catch(() => {})
+          while (Date.now() < openDeadline) {
+            if (ctx.signal?.aborted) break
+            const t = await desktopController.foregroundTitle()
+            if (t && t !== beforeTitle) break
+            await sleep(200, ctx.signal).catch(() => {})
+          }
+          if (ctx.signal?.aborted) return fail('أُلغي فتح الرابط.')
           const shot = await desktopController.screenshot(true)
           return ok(`فُتح الرابط مباشرة في المتصفح: ${url} | النافذة النشطة: «${shot.activeTitle || 'سطح المكتب'}»`, [
             { mediaType: shot.mediaType, data: shot.data }

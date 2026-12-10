@@ -42,6 +42,37 @@ test('الهندسة: رسم مؤشر الماوس ومسطرة الحواف ع�
   assert.deepEqual(mapped, { x: 200, y: 200 })
 })
 
+test('الهندسة: اختيار الشاشة الأساسية وحده بلا بديل عند الغياب', () => {
+  const sources = [{ display_id: '2' }, { display_id: '1' }, { display_id: '3' }]
+  assert.equal(G.pickPrimarySource(sources, '1'), sources[1])
+  assert.equal(G.pickPrimarySource(sources, '9'), null)
+  assert.equal(G.pickPrimarySource(sources, ''), null)
+  assert.equal(G.pickPrimarySource([], '1'), null)
+})
+
+test('الهندسة: تحويل المنطقي والفيزيائي ذهاباً وعودة يبقى ضمن بكسلين عند القياسات الشائعة', () => {
+  const logical = { w: 1280, h: 720 }
+  const phys = { w: 1920, h: 1080 }
+  for (const [x, y] of [[0, 0], [640, 360], [1279, 719], [1280, 720], [100, 700]]) {
+    const p = G.toPhysicalPoint(x, y, logical, phys)
+    const rt = G.toLogicalPoint(p.physX, p.physY, logical, phys)
+    assert.ok(Math.abs(rt.x - x) <= 2, `x ${x} -> ${rt.x}`)
+    assert.ok(Math.abs(rt.y - y) <= 2, `y ${y} -> ${rt.y}`)
+  }
+})
+
+test('الهندسة: علامة اليد الوردية مستقلة عن صليب مؤشر النظام', () => {
+  const w = 300, h = 200
+  const buf = Buffer.alloc(w * h * 4, 0)
+  G.drawCursorAndRulerOnBgra(buf, w, h, 60, 50, 220, 150)
+  const cursorIdx = (50 * w + 60) * 4
+  assert.deepEqual([buf[cursorIdx], buf[cursorIdx + 1], buf[cursorIdx + 2]], [255, 255, 255])
+  const handCenter = (150 * w + 220) * 4
+  assert.deepEqual([buf[handCenter], buf[handCenter + 1], buf[handCenter + 2]], [150, 45, 255])
+  const corner = (141 * w + 211) * 4
+  assert.deepEqual([buf[corner], buf[corner + 1], buf[corner + 2]], [150, 45, 255])
+})
+
 test('الهندسة: خطة التكبير', () => {
   const L = { w: 1280, h: 720 }, S = { w: 1920, h: 1080 }
   const z = G.planZoom([400, 300, 200, 100], L, S)

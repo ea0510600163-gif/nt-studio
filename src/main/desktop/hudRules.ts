@@ -1,3 +1,6 @@
+import { ROBOT_ACTION_POSE } from '@shared/robotPoseMap'
+import { robotContact } from '@shared/robotContact'
+
 export function hudShouldShow(studioInForeground: boolean, agentActive: boolean): boolean {
   return agentActive || !studioInForeground
 }
@@ -23,22 +26,52 @@ export function hudLayout(work: Rect, point: HudPoint, panel: number, reach = fa
   return { bounds: { x, y, width, height }, centerX: Math.round(cx - x), panelBelow }
 }
 
-const TIP_OFFSETS: Record<string, HudPoint> = {
-  pen: { x: -12, y: 51 },
-  pointer: { x: 41, y: -4 }
-}
-
 export function hudTipOffset(pose: string, flipped: boolean): HudPoint {
-  const tip = TIP_OFFSETS[pose]
+  const tip = robotContact(pose)
   if (!tip) return { x: 24, y: 22 }
   return { x: flipped ? -tip.x : tip.x, y: tip.y }
 }
 
 export function hudTrackingPose(kind: string, explicitPose: string): string {
-  if (explicitPose && TIP_OFFSETS[explicitPose]) return explicitPose
-  if (kind === 'left_click_drag' || kind === 'drag' || kind === 'left_mouse_down' || kind === 'left_mouse_up') return 'pen'
-  if (kind === 'left_click' || kind === 'click' || kind === 'double_click' || kind === 'triple_click' || kind === 'right_click' || kind === 'middle_click' || kind === 'mouse_move') return 'pointer'
-  return explicitPose || ''
+  if (explicitPose) return explicitPose
+  const pose = ROBOT_ACTION_POSE[kind]
+  return pose === 'pointer' || pose === 'pen' ? pose : ''
+}
+
+const SYSTEM_CURSOR_KINDS: ReadonlySet<string> = new Set([
+  'left_click', 'click', 'double_click', 'triple_click', 'right_click', 'middle_click', 'repeat_click', 'click_sequence',
+  'left_click_drag', 'drag', 'left_mouse_down', 'left_mouse_up', 'scroll'
+])
+
+export function virtualGlideMs(fromX: number, fromY: number, toX: number, toY: number): number {
+  const dist = Math.hypot(toX - fromX, toY - fromY)
+  if (!(dist > 0)) return 90
+  return Math.round(Math.min(480, Math.max(140, 110 + dist * 0.4)))
+}
+
+export function actionUsesSystemCursor(kind: string, hasTarget: boolean): boolean {
+  if (SYSTEM_CURSOR_KINDS.has(kind)) return true
+  return kind === 'type' && hasTarget
+}
+
+export function resolveContact(tip: HudPoint, from: HudPoint, pose: string, work?: Rect): { center: HudPoint; flipped: boolean; offset: HudPoint } {
+  const normal = hudTipOffset(pose, false)
+  const flippedOffset = hudTipOffset(pose, true)
+  const normalCenter = { x: tip.x - normal.x, y: tip.y - normal.y }
+  const flippedCenter = { x: tip.x - flippedOffset.x, y: tip.y - flippedOffset.y }
+  let flipped = tip.x < from.x
+  if (work) {
+    const half = Math.min(work.width, PET_WIDTH) / 2
+    const lo = work.x + half
+    const hi = work.x + work.width - half
+    const outside = (c: HudPoint) => Math.max(lo - c.x, c.x - hi, 0)
+    const chosen = flipped ? flippedCenter : normalCenter
+    const other = flipped ? normalCenter : flippedCenter
+    if (outside(chosen) > outside(other)) flipped = !flipped
+  }
+  const offset = flipped ? flippedOffset : normal
+  const center = flipped ? flippedCenter : normalCenter
+  return { center, flipped, offset }
 }
 
 export function entryPoint(work: Rect, home: HudPoint, progress: number): HudPoint {

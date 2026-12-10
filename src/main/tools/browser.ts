@@ -1,6 +1,7 @@
 import { existsSync, statSync } from 'fs'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
+import { ROBOT_ACTION_POSE } from '@shared/robotPoseMap'
 import { send } from '../bus'
 import { isAppPort } from '../ports'
 import { preview, waitForPort } from '../preview/index'
@@ -120,6 +121,28 @@ async function errorsSince(before: number): Promise<string> {
   return l.length ? `\n⚠ أخطاء Console جديدة:\n${l.slice(0, 5).map((c) => '  ' + c.text).join('\n')}` : ''
 }
 const errCount = () => preview.getLogs().console.filter((c) => c.level === 'error').length
+
+async function pointPreviewHand(pageX: number, pageY: number, pose: string, kind: string, signal?: AbortSignal): Promise<string | null> {
+  const sp = preview.screenPoint(pageX, pageY)
+  if (!sp) return null
+  let id: string | null = null
+  try {
+    const { desktopController } = await import('../desktop/controller')
+    id = desktopController.pointHandAtPhysical(sp.physX, sp.physY, pose, kind)
+  } catch {
+    return null
+  }
+  await sleep(280, signal)
+  return id
+}
+
+async function touchPreviewHand(id: string | null) {
+  if (!id) return
+  try {
+    const { desktopController } = await import('../desktop/controller')
+    desktopController.emitHandTouch(id)
+  } catch {}
+}
 
 export const browserTools: Tool[] = [
   {
@@ -265,7 +288,9 @@ export const browserTools: Tool[] = [
         desc = `<${r.tag}> «${r.text}»`
       }
       const url0 = preview.state.url
+      const touchId = await pointPreviewHand(x, y, ROBOT_ACTION_POSE['browser_click'] ?? 'pointer', 'left_click', ctx.signal)
       preview.click(x, y, !!i.double)
+      await touchPreviewHand(touchId)
       await preview.settle(ctx.signal)
       return ok(`نُقر على ${desc}${preview.state.url !== url0 ? ` → انتقلت الصفحة إلى ${preview.state.url}` : ''}${await errorsSince(before)}`)
     }
@@ -282,6 +307,14 @@ export const browserTools: Tool[] = [
       const before = errCount()
       const r = await preview.exec<any>(resolverJs({ ref: i.ref, selector: i.selector, text: i.text, focus: true, clear: i.clear !== false }))
       if (!r.ok) return fail(r.error)
+      const touchId = await pointPreviewHand(Number(r.x) || 0, Number(r.y) || 0, ROBOT_ACTION_POSE['left_click'] ?? 'pointer', 'left_click', ctx.signal)
+      if (touchId) {
+        await touchPreviewHand(touchId)
+        try {
+          const { desktopController } = await import('../desktop/controller')
+          desktopController.setPose(ROBOT_ACTION_POSE['browser_type'] ?? 'keyboard', 'browser_type')
+        } catch {}
+      }
       await preview.insertText(String(i.value))
       await nextFrame()
       if (i.submit) {
@@ -322,8 +355,11 @@ export const browserTools: Tool[] = [
     async run(i, ctx) {
       const n = need(ctx)
       if (n) return fail(n)
+      const size = await preview.exec<[number, number] | null>('[innerWidth, innerHeight]').catch(() => null)
+      const touchId = size ? await pointPreviewHand(size[0] / 2, size[1] / 2, ROBOT_ACTION_POSE['browser_scroll'] ?? 'scroll', 'browser_scroll', ctx.signal) : null
       const js = i.to === 'top' ? 'window.scrollTo(0,0)' : i.to === 'bottom' ? 'window.scrollTo(0,document.documentElement.scrollHeight)' : `window.scrollBy(0,${Number(i.dy) || 600})`
       const pos = await preview.exec<string>(js + ';Math.round(scrollY)+"/"+Math.max(0,document.documentElement.scrollHeight-innerHeight)')
+      await touchPreviewHand(touchId)
       await nextFrame()
       return ok('مرّر. ' + pos)
     }

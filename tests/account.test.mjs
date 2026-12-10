@@ -1,6 +1,5 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { registerHooks } from 'node:module'
 
 const store = new Map()
@@ -30,31 +29,38 @@ registerHooks({
 const account = await import('../src/main/account.ts')
 const originalFetch = globalThis.fetch
 
-test('desktop PKCE verifies state and retains the new account during an earlier logout', async () => {
+test('bridge ticket sign-in verifies state and retains the new account during an earlier logout', async () => {
   globalThis.fetch = async (url, options) => {
     if (String(url).includes('/logout')) { await logoutPending; return new Response(null, { status: 204 }) }
-    assert.match(String(url), /grant_type=pkce/)
-    const request = JSON.parse(options.body)
-    const challenge = new URLSearchParams(new URL(opened).hash.slice(1)).get('challenge')
-    assert.equal(createHash('sha256').update(request.code_verifier).digest('base64url'), challenge)
-    exchangeCount++
+    if (String(url).includes('/functions/v1/account-bridge')) {
+      const request = JSON.parse(options.body)
+      assert.equal(request.action, 'exchange')
+      assert.match(request.ticket, /^[a-f0-9]{64}$/)
+      exchangeCount++
+      return Response.json({ token_hash: `hash-${exchangeCount}`, email: 'user@example.test' })
+    }
+    assert.match(String(url), /\/auth\/v1\/verify/)
+    assert.equal(JSON.parse(options.body).type, 'magiclink')
     return Response.json({ access_token: `access-${exchangeCount}`, refresh_token: `refresh-${exchangeCount}`, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { email: 'user@example.test', email_confirmed_at: '2026-01-01' } })
   }
   try {
     await account.startAccountSignIn()
-    const state = new URLSearchParams(new URL(opened).hash.slice(1)).get('state')
-    const code = 'a'.repeat(32)
-    await account.handleAccountLink(`nt-studio://account/sign-in?code=${code}&state=${'x'.repeat(43)}`)
+    const launched = new URLSearchParams(new URL(opened).hash.slice(1))
+    assert.equal(launched.get('desktop'), '1')
+    assert.equal(launched.get('challenge'), null)
+    const state = launched.get('state')
+    const ticket = 'a'.repeat(64)
+    await account.handleAccountLink(`nt-studio://account/sign-in?ticket=${ticket}&state=${'x'.repeat(43)}`)
     assert.equal(exchangeCount, 0)
     assert.equal((await account.accountState()).authenticated, false)
-    await account.handleAccountLink(`nt-studio://account/sign-in?code=${code}&state=${state}`)
+    await account.handleAccountLink(`nt-studio://account/sign-in?ticket=${ticket}&state=${state}`)
     assert.equal((await account.accountState()).email, 'user@example.test')
     assert.equal(await account.accountAccessToken(), 'access-1')
     const oldLogout = account.signOutAccount()
     await new Promise((resolve) => setImmediate(resolve))
     await account.startAccountSignIn()
     const nextState = new URLSearchParams(new URL(opened).hash.slice(1)).get('state')
-    await account.handleAccountLink(`nt-studio://account/sign-in?code=${code}&state=${nextState}`)
+    await account.handleAccountLink(`nt-studio://account/sign-in?ticket=${ticket}&state=${nextState}`)
     finishLogout()
     await oldLogout
     assert.equal(await account.accountAccessToken(), 'access-2')
@@ -105,7 +111,8 @@ test('Madar headers use the verified account token and license activation is val
 
 test('loopback redirect completes sign-in without the custom scheme', async () => {
   globalThis.fetch = async (url) => {
-    assert.match(String(url), /grant_type=pkce/)
+    if (String(url).includes('/functions/v1/account-bridge')) return Response.json({ token_hash: 'hash-loop', email: 'loop@example.test' })
+    assert.match(String(url), /\/auth\/v1\/verify/)
     return Response.json({ access_token: 'access-loop', refresh_token: 'refresh-loop', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { email: 'loop@example.test', email_confirmed_at: '2026-01-01' } })
   }
   try {
@@ -113,8 +120,8 @@ test('loopback redirect completes sign-in without the custom scheme', async () =
     const fragment = new URLSearchParams(new URL(opened).hash.slice(1))
     const port = fragment.get('port')
     assert.match(port ?? '', /^\d{2,5}$/)
-    const code = 'b'.repeat(32)
-    const response = await originalFetch(`http://127.0.0.1:${port}/?code=${code}&state=${fragment.get('state')}`)
+    const ticket = 'b'.repeat(64)
+    const response = await originalFetch(`http://127.0.0.1:${port}/?ticket=${ticket}&state=${fragment.get('state')}`)
     assert.equal(response.status, 200)
     assert.match(await response.text(), /تم تسجيل الدخول/)
     assert.equal((await account.accountState()).email, 'loop@example.test')
@@ -164,7 +171,8 @@ test('البريد يُحفظ بعد الخروج ويُمرّر لصفحة ال
   globalThis.fetch = async (url) => {
     const u = String(url)
     if (u.includes('/logout')) return new Response(null, { status: 204 })
-    if (u.includes('grant_type=pkce')) return Response.json({ access_token: 'access-remembered', refresh_token: 'refresh-remembered', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { email: 'remembered@example.test', email_confirmed_at: '2026-01-01' } })
+    if (u.includes('/functions/v1/account-bridge')) return Response.json({ token_hash: 'hash-remembered', email: 'remembered@example.test' })
+    if (u.includes('/auth/v1/verify')) return Response.json({ access_token: 'access-remembered', refresh_token: 'refresh-remembered', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { email: 'remembered@example.test', email_confirmed_at: '2026-01-01' } })
     if (u.includes('/rpc/claim_welcome_credits')) { claims++; return Response.json({ status: 'granted' }) }
     if (u.includes('billing-wallet')) return Response.json({ plan_id: 'free', subscription_status: 'active', credits: 100, reserved: 0, available: 100, current_period_end: null })
     throw new Error('unexpected fetch: ' + u)
@@ -173,8 +181,8 @@ test('البريد يُحفظ بعد الخروج ويُمرّر لصفحة ال
     await account.startAccountSignIn()
     const first = new URLSearchParams(new URL(opened).hash.slice(1))
     assert.equal(first.get('email'), 'loop@example.test')
-    const code = 'c'.repeat(32)
-    await account.handleAccountLink(`nt-studio://account/sign-in?code=${code}&state=${first.get('state')}`)
+    const ticket = 'c'.repeat(64)
+    await account.handleAccountLink(`nt-studio://account/sign-in?ticket=${ticket}&state=${first.get('state')}`)
     assert.equal((await account.accountState()).email, 'remembered@example.test')
     await account.accountWallet()
     await account.accountWallet()
@@ -194,7 +202,8 @@ test('deleteAccount يحذف الحساب خادمياً ثم يمسح الجل�
   globalThis.fetch = async (url, options = {}) => {
     const u = String(url)
     if (u.includes('/logout')) return new Response(null, { status: 204 })
-    if (u.includes('grant_type=pkce')) return Response.json({ access_token: 'access-delete', refresh_token: 'refresh-delete', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'user-delete', email: 'delete@example.test', email_confirmed_at: '2026-01-01' } })
+    if (u.includes('/functions/v1/account-bridge')) return Response.json({ token_hash: 'hash-delete', email: 'delete@example.test' })
+    if (u.includes('/auth/v1/verify')) return Response.json({ access_token: 'access-delete', refresh_token: 'refresh-delete', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'user-delete', email: 'delete@example.test', email_confirmed_at: '2026-01-01' } })
     if (u.includes('/functions/v1/account-delete')) {
       deletedAuth = options.headers?.authorization
       return Response.json({ status: 'deleted' })
@@ -204,7 +213,7 @@ test('deleteAccount يحذف الحساب خادمياً ثم يمسح الجل�
   try {
     await account.startAccountSignIn()
     const frag = new URLSearchParams(new URL(opened).hash.slice(1))
-    await account.handleAccountLink(`nt-studio://account/sign-in?code=${'d'.repeat(32)}&state=${frag.get('state')}`)
+    await account.handleAccountLink(`nt-studio://account/sign-in?ticket=${'d'.repeat(64)}&state=${frag.get('state')}`)
     assert.equal((await account.accountState()).email, 'delete@example.test')
     await account.deleteAccount()
     assert.equal(deletedAuth, 'Bearer access-delete')

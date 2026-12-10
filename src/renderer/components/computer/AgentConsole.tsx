@@ -18,7 +18,8 @@ export default function AgentConsole() {
   const ownedElsewhere = computer.ownerSessionId != null && computer.ownerSessionId !== sessionId
   const controlsLocked = ownedElsewhere
   const modelId = settings?.defaultModel?.modelId ?? 'Vision Engine'
-  const { stats, plan, cursor, lastActions } = computer
+  const { stats, plan, cursor, hand, lastActions } = computer
+  const handPoint = hand ?? cursor
   const isPaused = computer.status === 'paused'
   const isTakeover = computer.status === 'takeover'
   const isActive =
@@ -40,8 +41,10 @@ export default function AgentConsole() {
             ? 'var(--color-faint)'
             : 'var(--ai-c1)'
 
-  const nx = Math.max(0.03, Math.min(0.97, cursor.nx || 0.5))
-  const ny = Math.max(0.05, Math.min(0.95, cursor.ny || 0.5))
+  const nx = Math.max(0.03, Math.min(0.97, handPoint.nx || 0.5))
+  const ny = Math.max(0.05, Math.min(0.95, handPoint.ny || 0.5))
+  const cnx = Math.max(0.03, Math.min(0.97, cursor.nx || 0.5))
+  const cny = Math.max(0.05, Math.min(0.95, cursor.ny || 0.5))
   const livePose = robotPose({
     status: computer.status,
     actionKind: computer.lastAction?.kind,
@@ -133,8 +136,8 @@ export default function AgentConsole() {
                 <Crosshair size={12} style={{ color: 'var(--ai-c1)' }} />
                 <span>{lang === 'ar' ? 'الرادار المكاني' : 'Spatial radar'}</span>
               </span>
-              <span className="mono text-[10px]" style={{ color: 'var(--ai-c1)' }}>
-                {cursor.x}, {cursor.y}
+              <span className="mono text-[10px]" style={{ color: 'var(--ai-c1)' }} title={lang === 'ar' ? 'يد الروبوت / مؤشر النظام' : 'Robot hand / system cursor'}>
+                {handPoint.x}, {handPoint.y} · {cursor.x}, {cursor.y}
               </span>
             </div>
 
@@ -158,6 +161,7 @@ export default function AgentConsole() {
 
                 <circle cx={nx * 320} cy={ny * 180} r="18" fill="url(#ntCursorGlow)" />
                 <circle cx={nx * 320} cy={ny * 180} r="6.5" fill="none" stroke="var(--ai-c1)" strokeWidth="1.3" />
+                <circle cx={cnx * 320} cy={cny * 180} r="3" fill="none" stroke="var(--color-coral)" strokeWidth="1.2" />
               </svg>
 
               <img
@@ -339,6 +343,16 @@ export default function AgentConsole() {
                       {act.kind}
                     </span>
                     <span className="truncate text-ink/90">{act.detail || act.text || act.kind}</span>
+                    {act.usesSystemCursor && (
+                      <span className="mono rounded px-1.5 py-0.5 text-[10px] font-semibold text-coral" title={lang === 'ar' ? 'استخدم مؤشر النظام' : 'Used the system cursor'}>
+                        {lang === 'ar' ? 'مؤشر النظام' : 'System cursor'}
+                      </span>
+                    )}
+                    {!act.usesSystemCursor && (act.method === 'uia-invoke' || act.method === 'uia-set-value') && (
+                      <span className="mono rounded px-1.5 py-0.5 text-[10px] font-semibold text-jade" title={lang === 'ar' ? 'تنفيذ مباشر دون مؤشر النظام' : 'Direct without the system cursor'}>
+                        {lang === 'ar' ? 'مباشر' : 'Direct'}
+                      </span>
+                    )}
                     {act.hitRole && (
                       <span className="mono truncate rounded border border-hair bg-surface px-1.5 py-0.5 text-[10px] text-mute">
                         {act.hitRole}

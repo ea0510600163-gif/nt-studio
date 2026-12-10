@@ -1,4 +1,4 @@
-import { BrowserWindow, WebContentsView } from 'electron'
+import electron, { BrowserWindow, WebContentsView } from 'electron'
 import { request as httpRequest } from 'http'
 import { request as httpsRequest } from 'https'
 import { join } from 'path'
@@ -680,6 +680,40 @@ class PreviewManager {
       const wc = this.activeWc()
       if (wc && !wc.isDestroyed()) await wc.insertText(text)
     } catch {}
+  }
+
+  screenPoint(pageX: number, pageY: number): { physX: number; physY: number } | null {
+    try {
+      const popup = this.popup
+      if (popup && !popup.isDestroyed() && popup.webContents && !popup.webContents.isDestroyed()) {
+        const zoom = popup.webContents.getZoomFactor() || 1
+        const content = popup.getContentBounds()
+        const disp = electron.screen.getDisplayMatching(content)
+        const dipX = content.x + pageX * zoom
+        const dipY = content.y + pageY * zoom
+        const sf = disp.scaleFactor || 1
+        return {
+          physX: Math.round((dipX - disp.bounds.x) * sf),
+          physY: Math.round((dipY - disp.bounds.y) * sf)
+        }
+      }
+      const win = this.win
+      const applied = this.applied
+      if (!win || win.isDestroyed() || !applied) return null
+      const wc = this.mainWc()
+      const zoom = wc && !wc.isDestroyed() ? wc.getZoomFactor() || 1 : 1
+      const content = win.getContentBounds()
+      const disp = electron.screen.getDisplayMatching(content)
+      const dipX = content.x + applied.x + pageX * zoom
+      const dipY = content.y + applied.y + pageY * zoom
+      const sf = disp.scaleFactor || 1
+      return {
+        physX: Math.round((dipX - disp.bounds.x) * sf),
+        physY: Math.round((dipY - disp.bounds.y) * sf)
+      }
+    } catch {
+      return null
+    }
   }
 }
 

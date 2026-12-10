@@ -3,11 +3,7 @@ import {
   Globe, Keyboard, ListChecks, MousePointerClick, Move, Paperclip, Play, Search, ShieldCheck, Sparkles, SquareTerminal, Square, Trash2, Wand2, Zap, type LucideIcon
 } from 'lucide-react'
 
-export type ToolCat =
-  | 'read' | 'edit' | 'search' | 'shell' | 'preview' | 'web'
-  | 'plan' | 'project' | 'memory' | 'system' | 'agent' | 'note' | 'other'
-
-import type { Lang } from '@shared/types'
+import type { Lang, ToolCat } from '@shared/types'
 import { storedLang } from './lang'
 
 export type { Lang }
@@ -119,11 +115,18 @@ const META: Record<string, Meta> = {
         const map: Record<string, string> = {
           screenshot: 'desktop screenshot',
           inspect_ui: 'Scan interactive elements (UIA)',
+          invoke_element: `Invoke ${tgt}${pos} (UIA, no cursor)`,
+          set_value: `Set value ${tgt}${pos}: "${short(s(i.value ?? i.text), 30)}" (UIA)`,
+          wait_for: `Wait for ${tgt}${s(i.condition || 'exists')}`,
           left_click: `Left click ${tgt}${pos}${i.text ? ` + type "${short(s(i.text), 24)}"` : ''}`,
           double_click: `Double click ${tgt}${pos}`,
           triple_click: `Triple click ${tgt}${pos}`,
           right_click: `Right click ${tgt}${pos}`,
           middle_click: `Middle click ${tgt}${pos}`,
+          repeat_click: `Repeat click ×${s(i.repeat ?? i.amount ?? 3)} ${tgt}${pos}`,
+          move_sequence: `Robot tour through ${Array.isArray(i.path) ? i.path.length : 0} points`,
+          click_sequence: `Click ${Array.isArray(i.path) ? i.path.length : 0} points in sequence`,
+          zoom: Array.isArray(i.regions) && i.regions.length >= 2 ? `Multi-region zoom ×${i.regions.length}` : 'Zoom region',
           mouse_move: `Move mouse ${tgt}${pos}`,
           left_click_drag: `Drag and drop to ${pos}`,
           type: `Type ${tgt}${pos}: "${short(s(i.text), 35)}"`,
@@ -147,11 +150,18 @@ const META: Record<string, Meta> = {
       const map: Record<string, string> = {
         screenshot: 'لقطة شاشة لسطح المكتب',
         inspect_ui: 'مسح العناصر التفاعلية (UIA)',
+        invoke_element: `تفعيل ${tgt}${pos} مباشرة (UIA)`,
+        set_value: `تعيين قيمة ${tgt}${pos}: «${short(s(i.value ?? i.text), 30)}»`,
+        wait_for: `انتظار ${tgt}${s(i.condition || 'exists')}`,
         left_click: `نقر أيسر ${tgt}${pos}${i.text ? ` + كتابة «${short(s(i.text), 24)}»` : ''}`,
         double_click: `نقر مزدوج ${tgt}${pos}`,
         triple_click: `نقر ثلاثي ${tgt}${pos}`,
         right_click: `نقر أيمن ${tgt}${pos}`,
         middle_click: `نقر أوسط ${tgt}${pos}`,
+        repeat_click: `نقر مكرر ×${s(i.repeat ?? i.amount ?? 3)} ${tgt}${pos}`,
+        move_sequence: `جولة الروبوت عبر ${Array.isArray(i.path) ? i.path.length : 0} نقاط`,
+        click_sequence: `نقر ${Array.isArray(i.path) ? i.path.length : 0} نقاط بالتتابع`,
+        zoom: Array.isArray(i.regions) && i.regions.length >= 2 ? `تكبير متعدد المناطق ×${i.regions.length}` : 'تكبير منطقة',
         mouse_move: `تحريك الماوس ${tgt}${pos}`,
         left_click_drag: `سحب وإفلات إلى ${pos}`,
         type: `كتابة ${tgt}${pos}: «${short(s(i.text), 35)}»`,
@@ -186,7 +196,7 @@ const CAT: Record<string, ToolCat> = {
   write_file: 'edit', edit_file: 'edit', delete_path: 'edit', move_path: 'edit', make_dir: 'edit', skill_save: 'edit', skill_delete: 'edit',
   grep: 'search', glob: 'search',
   run_command: 'shell', send_process_input: 'shell', stop_process: 'shell',
-  web_search: 'web', web_fetch: 'web', web_open: 'web',
+  web_search: 'web', web_fetch: 'web', web_open: 'web', publish_site: 'web',
   todo_write: 'plan',
   progress: 'plan',
   computer: 'agent',

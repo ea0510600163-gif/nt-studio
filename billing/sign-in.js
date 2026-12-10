@@ -26,8 +26,9 @@ const copy = {
   exchange: ['جارٍ تأكيد تسجيل الدخول…', 'Confirming sign-in…'],
   desktopReady: ['تم التحقق من بريدك. افتح Pilot الآن لإكمال الربط.', 'Email verified. Open Pilot now to finish connecting.'],
   signedIn: ['تم تسجيل الدخول بنجاح. أهلًا بك في Pilot!', 'Signed in successfully. Welcome to Pilot!'],
-  welcomeGranted: ['أهلاً بك في Pilot! حصلت على 100 كريديت مجاناً للبدء — موجودة الآن في حسابك داخل التطبيق ونسخة الويب.', 'Welcome to Pilot! You received 100 free credits to get started — they are in your account now, in the app and on the web.'],
-  openWeb: ['فتح نسخة الويب', 'Open web app'],
+  alreadySignedIn: ['أنت مسجل بالفعل. حمّل Pilot وسيسجل دخولك تلقائيًا بحسابك ورصيدك.', 'You are already signed in. Download Pilot and you will be signed in automatically with your account and credits.'],
+  welcomeGranted: ['أهلاً بك في Pilot! حصلت على 100 كريديت مجاناً للبدء — موجودة الآن في حسابك داخل التطبيق.', 'Welcome to Pilot! You received 100 free credits to get started — they are in your account in the app now.'],
+  openWeb: ['حمّل Pilot الآن', 'Download Pilot now'],
   open: ['فتح Pilot', 'Open Pilot'],
   continue: ['تابع مراجعة الباقة', 'Continue to plan review'],
   opening: ['جارٍ فتح صفحة الدفع بأمان…', 'Opening secure checkout…'],
@@ -42,6 +43,7 @@ const challenge = fragment.get('challenge')
 const state = fragment.get('state')
 const desktop = /^[A-Za-z0-9_-]{43}$/.test(challenge ?? '') && /^[A-Za-z0-9_-]{24,128}$/.test(state ?? '') ? { challenge, state } : null
 const loopback = desktop && /^\d{2,5}$/.test(fragment.get('port') ?? '') ? fragment.get('port') : null
+const launch = !desktop && fragment.get('desktop') === '1' && /^[A-Za-z0-9_-]{24,128}$/.test(state ?? '') && /^\d{2,5}$/.test(fragment.get('port') ?? '') ? { state, port: fragment.get('port') } : null
 const planQuery = address.searchParams.get('plan')
 const wantedPlan = /^(starter|plus|pro)$/.test(planQuery ?? '') ? planQuery : null
 const code = address.searchParams.get('code')
@@ -107,6 +109,10 @@ async function prepareFlow() {
   } else {
     pending.verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
     pending.challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pending.verifier))))
+  }
+  if (launch) {
+    pending.launchState = launch.state
+    pending.launchPort = launch.port
   }
   localStorage.setItem(storeKey, JSON.stringify(pending))
   return pending.challenge
@@ -222,6 +228,7 @@ async function finishSignIn() {
       email: data.user.email
     }))
   } catch {}
+  if (pending.launchState && pending.launchPort && await handToDesktop(session, pending.launchState, pending.launchPort)) return
   pendingPlan = pending.plan
   actions.hidden = false
   continuePlan.hidden = !pendingPlan
@@ -254,10 +261,99 @@ continuePlan.addEventListener('click', async () => {
   }
 })
 
+function readBrowserSession() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('nt.browser-session'))
+    return saved && typeof saved.access_token === 'string' && saved.access_token ? saved : null
+  } catch {
+    return null
+  }
+}
+
+function clearSessionIfUnchanged(saved) {
+  const current = readBrowserSession()
+  if (current && current.refresh_token !== saved.refresh_token) return current
+  try { localStorage.removeItem('nt.browser-session') } catch {}
+  return null
+}
+
+async function restoreSession() {
+  const saved = readBrowserSession()
+  if (!saved) return null
+  if (Number(saved.expires_at) * 1000 > Date.now() + 60000) return saved
+  if (typeof saved.refresh_token !== 'string' || !saved.refresh_token) return null
+  let response
+  try {
+    response = await authFetch('token?grant_type=refresh_token', {
+      method: 'POST',
+      body: JSON.stringify({ refresh_token: saved.refresh_token })
+    })
+  } catch {
+    return saved
+  }
+  if (!response.ok) {
+    if (response.status === 400 || response.status === 401) return clearSessionIfUnchanged(saved)
+    return saved
+  }
+  const data = await response.json().catch(() => null)
+  if (!data || typeof data.access_token !== 'string' || !data.access_token || !data.user?.email || typeof data.refresh_token !== 'string' || !data.refresh_token) return saved
+  const next = {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    expires_at: data.expires_at,
+    email: data.user.email
+  }
+  try { localStorage.setItem('nt.browser-session', JSON.stringify(next)) } catch {}
+  return next
+}
+
+async function handToDesktop(token, launchState, launchPort) {
+  try {
+    const response = await fetch(SUPABASE_URL + '/rest/v1/rpc/create_account_bridge_ticket', {
+      method: 'POST',
+      headers: { apikey: PUBLISHABLE_KEY, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: '{}',
+      signal: AbortSignal.timeout(10000)
+    })
+    const ticket = await response.json().catch(() => null)
+    if (!response.ok || !/^[a-f0-9]{64}$/.test(ticket ?? '')) return false
+    const params = new URLSearchParams({ ticket, state: launchState })
+    localStorage.removeItem(storeKey)
+    actions.hidden = false
+    announce('desktopReady')
+    setTimeout(() => location.assign('http://127.0.0.1:' + launchPort + '/?' + params), 900)
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function init() {
   if (!AUTH_ENABLED) {
     announce('unavailable')
     return
+  }
+  if (!desktop && !code && !incomingError) {
+    const restored = await restoreSession()
+    if (restored) {
+      session = restored.access_token
+      if (launch) {
+        if (await handToDesktop(session, launch.state, launch.port)) return
+      } else {
+        options.hidden = true
+        actions.hidden = false
+        announce('alreadySignedIn')
+        if (wantedPlan) {
+          pendingPlan = wantedPlan
+          continuePlan.hidden = false
+          openWeb.hidden = false
+          continuePlan.click()
+        } else {
+          location.replace(new URL('./download.html', location.href).href)
+        }
+        return
+      }
+    }
   }
   if (incomingError) {
     localStorage.removeItem(storeKey)

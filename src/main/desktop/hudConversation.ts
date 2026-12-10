@@ -65,9 +65,9 @@ export class HudConversation {
         this.activity = ''
         this.tool = ''
         break
-      case 'text_delta': this.message += event.text; break
+      case 'text_delta': this.message = (this.message + event.text).slice(-4000); break
       case 'assistant_done':
-        if (event.text !== undefined) this.message = event.text
+        if (event.text !== undefined) this.message = event.text.slice(-4000)
         break
       case 'ask': this.questions.set(event.askId, event.question); break
       case 'ask_answered': this.questions.delete(event.askId); break

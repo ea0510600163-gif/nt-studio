@@ -120,10 +120,10 @@ export const subagentTools: Tool[] = [
       const owner = getSession(ctx.sessionId)
       const primary = pickModelRef([owner?.model, settings.defaultModel], resolveModel)
       if (!primary) return fail('لا يوجد نموذج متاح لتشغيل الوكيل الفرعي.')
-      if (!primary.provider.apiKey && !isLocalBaseUrl(primary.provider.baseUrl))
+      if (!primary.provider.apiKey && !primary.provider.keyless && !isLocalBaseUrl(primary.provider.baseUrl))
         return fail(`مفتاح API غير محفوظ للمزود «${primary.provider.name}».`)
       const fallbackTarget = resolveModel(settings.fallbackModel)
-      const fallback = fallbackTarget && (fallbackTarget.provider.apiKey || isLocalBaseUrl(fallbackTarget.provider.baseUrl)) ? fallbackTarget : null
+      const fallback = fallbackTarget && (fallbackTarget.provider.apiKey || fallbackTarget.provider.keyless || isLocalBaseUrl(fallbackTarget.provider.baseUrl)) ? fallbackTarget : null
 
       const allowedSet = kind === 'explore' ? EXPLORE_TOOLS : EXECUTE_TOOLS
       const allSchemas = toSchemas(

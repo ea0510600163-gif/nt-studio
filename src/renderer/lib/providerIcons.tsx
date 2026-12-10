@@ -1,6 +1,6 @@
 import { Code2, Cpu, Plug, Sparkles, type LucideIcon } from 'lucide-react'
 
-const logos = import.meta.glob<string>('../assets/provider-logos/*.svg', { eager: true, query: '?url', import: 'default' })
+const images = import.meta.glob<string>('../assets/provider-imgs/*.png', { eager: true, query: '?url', import: 'default' })
 
 const brands: Record<string, { slug: string; tone?: string; fallback?: LucideIcon }> = {
   'SubQ Savant': { slug: 'subq', tone: 'sky', fallback: Cpu },
@@ -13,12 +13,12 @@ const brands: Record<string, { slug: string; tone?: string; fallback?: LucideIco
   Grok: { slug: 'grok' },
   Groq: { slug: 'groq', tone: 'coral' },
   Mistral: { slug: 'mistral', tone: 'brass-hi' },
+  Meta: { slug: 'meta', tone: 'sky' },
   OpenRouter: { slug: 'openrouter' },
   'OpenCode Go': { slug: 'opencode', tone: 'jade' },
-  OpenCode: { slug: 'opencode', tone: 'jade' },
+  'OpenCode': { slug: 'opencode', tone: 'jade' },
   'CodeCraft API': { slug: 'codecraft', tone: 'jade', fallback: Code2 },
   'DeepAI Code': { slug: 'deepai', tone: 'brass-hi', fallback: Sparkles },
-  Cline: { slug: 'cline', tone: 'sky', fallback: Code2 },
   'Kilo Code': { slug: 'kilocode', tone: 'sky', fallback: Code2 },
   'محلي (Ollama)': { slug: 'ollama' },
   'Ollama Cloud': { slug: 'ollama' }
@@ -26,12 +26,12 @@ const brands: Record<string, { slug: string; tone?: string; fallback?: LucideIco
 
 export function ProviderIcon({ name }: { name?: string }) {
   const brand = name ? brands[name] ?? brands[name.split(' ·')[0]] : undefined
-  const logo = brand && logos[`../assets/provider-logos/${brand.slug}.svg`]
+  const image = brand && images[`../assets/provider-imgs/${brand.slug}.png`]
   const Fallback = brand?.fallback ?? Plug
 
   return (
     <span aria-hidden className="int-icon" style={{ color: `var(--color-${brand?.tone ?? 'ink'})` }}>
-      {logo ? <span className="provider-logo" style={{ maskImage: `url("${logo}")` }} /> : <Fallback size={17} />}
+      {image ? <img draggable={false} src={image} width={21} height={21} className="brand-img" alt="" /> : <Fallback size={17} />}
     </span>
   )
 }

@@ -114,7 +114,7 @@ export default function ProviderForm({ initial, onDone, onCancel }: { initial?: 
   const urlBad = baseUrl.trim() !== '' && !urlOk
   const endpointPreview = urlOk ? endpointUrl(baseUrl.trim(), style, operationForStyle(style), initial?.barePath ?? false) : ''
   const madar = isMadarEndpoint(baseUrl)
-  const valid = baseUrl.trim() && urlOk && models.length > 0 && (apiKey.trim() || initial?.hasKey || isLocalBaseUrl(baseUrl) || madar)
+  const valid = baseUrl.trim() && urlOk && models.length > 0 && (apiKey.trim() || initial?.hasKey || initial?.keyless || isLocalBaseUrl(baseUrl) || madar)
 
   const addModel = (id: string) => {
     const t = id.trim()
@@ -147,7 +147,7 @@ export default function ProviderForm({ initial, onDone, onCancel }: { initial?: 
     setBusy('save')
     setErr('')
     try {
-      const p = await window.nt.providers.save({ id: initial?.id, name: name || host() || (lang === 'ar' ? 'مزوّد' : 'Provider'), baseUrl, apiKey, apiStyle: style, models, opencode, headers: initial?.headers, barePath: initial?.barePath, tool: initial?.tool })
+      const p = await window.nt.providers.save({ id: initial?.id, name: name || host() || (lang === 'ar' ? 'مزوّد' : 'Provider'), baseUrl, apiKey, apiStyle: style, models, opencode, headers: initial?.headers, barePath: initial?.barePath, tool: initial?.tool, keyless: initial?.keyless })
       await refresh()
       onDone()
       if (!isMadarEndpoint(p.baseUrl)) {
@@ -166,7 +166,7 @@ export default function ProviderForm({ initial, onDone, onCancel }: { initial?: 
   const form = (
     <div className="provider-form">
       <div>
-        {madar ? <p className="set-hint">{L(lang, 'مدار يستخدم جلسة حسابك ورصيد NT Studio؛ لا يحتاج مفتاح مزود.', 'Madar uses your NT Studio account and credits; no provider key is needed.')}</p> : <>
+        {madar ? <p className="set-hint">{L(lang, 'مدار يستخدم جلسة حسابك ورصيد Pilot؛ لا يحتاج مفتاح مزود.', 'Madar uses your Pilot account and credits; no provider key is needed.')}</p> : <>
           <div className="provider-key-head">
             <label className="set-label" htmlFor={keyId}>{L(lang, 'مفتاح API', 'API key')}</label>
             {preset?.keyUrl && <a href={preset.keyUrl} target="_blank" rel="noreferrer noopener">{L(lang, 'إنشاء مفتاح', 'Get a key')} <ExternalLink size={13} /></a>}

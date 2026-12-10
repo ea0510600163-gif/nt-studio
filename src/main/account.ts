@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'crypto'
+import { randomBytes, timingSafeEqual } from 'crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
 import { ACCOUNT_PUBLISHABLE_KEY, ACCOUNT_SERVICE_URL } from '@shared/accountService'
 import { send } from './bus'
@@ -16,7 +16,7 @@ const FLOW_DURATION = 20 * 60 * 1000
 const LICENSE = /^[A-Za-z0-9-]{8,64}$/
 
 type AccountSession = { access_token: string; refresh_token: string; expires_at: number; user: { id?: string; email: string; email_confirmed_at: string } }
-type AccountFlow = { verifier: string; state: string; expires: number }
+type AccountFlow = { state: string; expires: number }
 let error: string | null = null
 let refreshPromise: Promise<AccountSession> | null = null
 let refreshGeneration = -1
@@ -177,9 +177,15 @@ export async function openAccountCheckout(plan: string | null): Promise<void> {
     body: '{}',
     signal: AbortSignal.timeout(15000)
   })
-  if (!response.ok) throw new Error(`account_bridge_${response.status}`)
+  if (!response.ok) {
+    log.warn('تعذّر إنشاء تذكرة جسر الحساب', `HTTP ${response.status}`)
+    throw new Error(`account_bridge_${response.status}`)
+  }
   const ticket = (await response.json()) as unknown
-  if (typeof ticket !== 'string' || !/^[a-f0-9]{64}$/.test(ticket)) throw new Error('account_bridge_invalid')
+  if (typeof ticket !== 'string' || !/^[a-f0-9]{64}$/.test(ticket)) {
+    log.warn('تذكرة جسر الحساب بصيغة غير متوقعة', typeof ticket)
+    throw new Error('account_bridge_invalid')
+  }
   const url = new URL('https://ea0510600163-gif.github.io/nt-studio-billing/plans.html')
   const hash = new URLSearchParams({ bridge: ticket })
   if (plan === 'starter' || plan === 'plus' || plan === 'pro') hash.set('plan', plan)
@@ -227,12 +233,34 @@ function resultPage(ok: boolean): string {
   return `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><body style="margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#0d0e10;color:#e7e3da;font-family:system-ui,sans-serif"><main style="text-align:center"><h1 style="font-size:20px">${title}</h1><p style="color:#8b8a86">${body}</p></main></body></html>`
 }
 
-async function completeSignIn(code: string, state: string): Promise<boolean> {
+async function exchangeBridgeTicket(ticket: string): Promise<AccountSession> {
+  const exchange = await fetch(`${ACCOUNT_SERVICE_URL}/functions/v1/account-bridge`, {
+    method: 'POST',
+    headers: { apikey: ACCOUNT_PUBLISHABLE_KEY, 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'exchange', ticket }),
+    signal: AbortSignal.timeout(15000)
+  })
+  if (!exchange.ok) throw new Error('account_bridge_exchange_failed')
+  const exchanged = await exchange.json().catch(() => null) as { token_hash?: unknown; email?: unknown } | null
+  if (!exchanged || typeof exchanged.token_hash !== 'string' || !exchanged.token_hash || typeof exchanged.email !== 'string' || !exchanged.email) throw new Error('account_bridge_exchange_invalid')
+  const verify = await fetch(`${ACCOUNT_SERVICE_URL}/auth/v1/verify`, {
+    method: 'POST',
+    headers: { apikey: ACCOUNT_PUBLISHABLE_KEY, 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'magiclink', token_hash: exchanged.token_hash }),
+    signal: AbortSignal.timeout(15000)
+  })
+  if (!verify.ok) throw new Error('account_bridge_verify_failed')
+  const next = await verify.json().catch(() => null) as AccountSession | null
+  if (!validSession(next)) throw new Error('account_invalid_session')
+  return next
+}
+
+async function completeSignIn(ticket: string, state: string): Promise<boolean> {
   const flow = readStored<AccountFlow>(FLOW_KEY)
-  if (!flow || flow.expires <= Date.now() || !/^[A-Za-z0-9_-]{16,128}$/.test(code) || !/^[A-Za-z0-9_-]{43}$/.test(state) || !/^[A-Za-z0-9_-]{43}$/.test(flow.state) || !timingSafeEqual(Buffer.from(state), Buffer.from(flow.state))) return false
+  if (!flow || flow.expires <= Date.now() || !/^[a-f0-9]{64}$/.test(ticket) || !/^[A-Za-z0-9_-]{43}$/.test(state) || !/^[A-Za-z0-9_-]{43}$/.test(flow.state) || !timingSafeEqual(Buffer.from(state), Buffer.from(flow.state))) return false
   const currentGeneration = flowGeneration
   try {
-    const next = await tokenRequest({ auth_code: code, code_verifier: flow.verifier }, 'pkce')
+    const next = await exchangeBridgeTicket(ticket)
     if (flowGeneration !== currentGeneration) return false
     deleteSecret(FLOW_KEY)
     closeSignInServer()
@@ -267,9 +295,9 @@ async function handleLoopback(req: IncomingMessage, res: ServerResponse): Promis
     res.end()
     return
   }
-  const code = url.searchParams.get('code') ?? ''
+  const ticket = url.searchParams.get('ticket') ?? ''
   const state = url.searchParams.get('state') ?? ''
-  const ok = await completeSignIn(code, state).catch(() => false)
+  const ok = await completeSignIn(ticket, state).catch(() => false)
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
   res.end(resultPage(ok))
 }
@@ -282,9 +310,7 @@ export async function startAccountSignIn(): Promise<void> {
     return
   }
   const currentGeneration = ++flowGeneration
-  const verifier = randomBytes(32).toString('base64url')
   const state = randomBytes(32).toString('base64url')
-  const challenge = createHash('sha256').update(verifier).digest('base64url')
   const server = createServer((req, res) => { void handleLoopback(req, res) })
   const port = await new Promise<number>((resolve, reject) => {
     server.once('error', reject)
@@ -301,7 +327,7 @@ export async function startAccountSignIn(): Promise<void> {
     server.close()
     return
   }
-  saveSecret(FLOW_KEY, JSON.stringify({ verifier, state, expires: Date.now() + FLOW_DURATION }))
+  saveSecret(FLOW_KEY, JSON.stringify({ state, expires: Date.now() + FLOW_DURATION }))
   error = null
   signInServer = server
   const timer = setTimeout(() => {
@@ -310,7 +336,7 @@ export async function startAccountSignIn(): Promise<void> {
   timer.unref()
   const url = new URL(SIGN_IN_URL)
   const remembered = readLastEmail()
-  url.hash = new URLSearchParams({ challenge, state, port: String(port), ...(remembered ? { email: remembered } : {}) }).toString()
+  url.hash = new URLSearchParams({ desktop: '1', state, port: String(port), ...(remembered ? { email: remembered } : {}) }).toString()
   signInUrl = url.href
   const failure = await openExternalUrl(signInUrl)
   if (failure) {
@@ -325,9 +351,9 @@ export async function handleAccountLink(raw: string): Promise<void> {
   let url: URL
   try { url = new URL(raw) } catch { return }
   if (url.protocol !== 'nt-studio:' || url.hostname !== 'account' || url.pathname !== '/sign-in' || url.username || url.password || url.port || url.hash) return
-  const code = url.searchParams.get('code') ?? ''
+  const ticket = url.searchParams.get('ticket') ?? ''
   const state = url.searchParams.get('state') ?? ''
-  await completeSignIn(code, state).catch(() => false)
+  await completeSignIn(ticket, state).catch(() => false)
 }
 
 export async function signOutAccount(): Promise<void> {

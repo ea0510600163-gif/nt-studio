@@ -1,5 +1,6 @@
 import { CreditCard, FolderKanban, History, MessageSquare, Moon, Plug, Settings2, Sparkles, Sun, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import AccountChip from './AccountChip'
 import { confirmAction, trapDialogFocus } from './ConfirmDialog'
 import { useLang } from '@/lib/i18n'
 import { useOverlayHold } from '@/lib/overlay'
@@ -77,6 +78,7 @@ export default function WorkspaceRail({ onLayout }: {
       <button className="rail-action" aria-label={lang === 'ar' ? 'الاشتراك' : 'Subscription'} title={lang === 'ar' ? 'الاشتراك والرصيد' : 'Subscription & credits'} onClick={() => { void window.nt.account.openCheckout(null).catch(() => {}) }}><CreditCard size={18} /><span>{lang === 'ar' ? 'الاشتراك' : 'Subscription'}</span></button>
       <button className="rail-action" aria-label={effective === 'dark' ? (lang === 'ar' ? 'الوضع النهاري' : 'Light mode') : (lang === 'ar' ? 'الوضع الليلي' : 'Dark mode')} title={effective === 'dark' ? (lang === 'ar' ? 'الوضع النهاري' : 'Light mode') : (lang === 'ar' ? 'الوضع الليلي' : 'Dark mode')} onClick={toggle}>{effective === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
       <button className="rail-action" aria-label={lang === 'ar' ? 'الإعدادات' : 'Settings'} title={lang === 'ar' ? 'الإعدادات' : 'Settings'} onClick={() => openSettingsTab('providers')}><Settings2 size={18} /></button>
+      <AccountChip rail />
       {history && (
         <div className="history-backdrop" onClick={() => setHistory(false)} onKeyDown={(e) => { if (e.key === 'Escape') setHistory(false) }}>
           <section ref={historyPanel} tabIndex={-1} role="dialog" aria-modal="true" className="history-panel pop rise" aria-label={lang === 'ar' ? 'المحادثات المحفوظة' : 'Saved chats'} onClick={(e) => e.stopPropagation()}>

@@ -29,6 +29,7 @@ export interface ProviderPublic {
   headers?: Record<string, string>
   barePath?: boolean
   tool?: string
+  keyless?: boolean
 }
 
 export interface ProviderInput {
@@ -42,6 +43,7 @@ export interface ProviderInput {
   headers?: Record<string, string>
   barePath?: boolean
   tool?: string
+  keyless?: boolean
 }
 
 export interface LocalAgentModel {
@@ -323,11 +325,39 @@ export interface ComputerPlanStep {
   state: 'done' | 'active' | 'pending'
 }
 
-export const ROBOT_POSES = ['hero', 'camera', 'pointer', 'pen', 'keyboard', 'search', 'thinking', 'monitor', 'globe', 'folder', 'checklist', 'wrench'] as const
+export type ToolCat =
+  | 'read' | 'edit' | 'search' | 'shell' | 'preview' | 'web'
+  | 'plan' | 'project' | 'memory' | 'system' | 'agent' | 'note' | 'other'
+
+export const ROBOT_POSES = ['hero', 'camera', 'pointer', 'pen', 'keyboard', 'search', 'thinking', 'monitor', 'globe', 'folder', 'book', 'checklist', 'wrench', 'scroll', 'terminal', 'trash', 'agent', 'pause', 'done', 'alert'] as const
 export type RobotPoseName = typeof ROBOT_POSES[number]
+
+export type HandSource = 'target' | 'uia' | 'preview' | 'physical' | 'virtual' | 'idle'
+
+
+export interface HandPoint {
+  x: number
+  y: number
+  nx: number
+  ny: number
+  source: HandSource
+  usesSystemCursor: boolean
+  updatedAt: number
+}
+
+export type ExecutionMethod = 'uia-invoke' | 'uia-set-value' | 'physical' | 'preview' | 'none'
+
+export interface ActionTimings {
+  findMs?: number
+  execMs?: number
+  settleMs?: number
+  shotMs?: number
+  totalMs?: number
+}
 
 export interface ComputerActionTrace {
   id: string
+  execId?: string
   kind: string
   x?: number
   y?: number
@@ -345,6 +375,10 @@ export interface ComputerActionTrace {
   ms?: number
   ts: number
   changedScreen?: boolean
+  method?: ExecutionMethod
+  usesSystemCursor?: boolean
+  verified?: boolean
+  timings?: ActionTimings
 }
 
 export interface ComputerStuckState {
@@ -372,6 +406,7 @@ export interface ComputerState {
   lastAction: ComputerActionTrace | null
   lastActions: ComputerActionTrace[]
   cursor: { x: number; y: number; nx: number; ny: number }
+  hand: HandPoint
   screenWidth: number
   screenHeight: number
   logicalWidth: number
@@ -389,6 +424,9 @@ export interface HudMotion {
   lean: number
   speed: number
   look: { x: number; y: number }
+  face: number
+  touchId?: string
+  touchVerified?: boolean
 }
 
 export interface HudPayload extends HudMotion {
@@ -401,7 +439,14 @@ export interface HudPayload extends HudMotion {
   lang: Lang
   expanded: boolean
   tool: string
-  action: { kind: string; pose: RobotPoseName | '' } | null
+  action: {
+    kind: string
+    pose: RobotPoseName | ''
+    id?: string
+    method?: ExecutionMethod
+    usesSystemCursor?: boolean
+    verified?: boolean
+  } | null
   askId: string
   enter: boolean
   desktopActive: boolean
@@ -417,7 +462,9 @@ export const POINTER_ACTIONS: ReadonlySet<string> = new Set([
   'middle_click',
   'left_click_drag',
   'drag',
-  'scroll'
+  'scroll',
+  'repeat_click',
+  'click_sequence'
 ])
 
 export interface Bounds {

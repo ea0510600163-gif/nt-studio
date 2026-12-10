@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { Bot, ChevronDown, ChevronUp, EyeOff, Hand, Maximize2, Pause, Play, Power, Send, Settings, Square } from 'lucide-react'
 import type { HudMotion, HudPayload } from '@shared/types'
+import { robotContact } from '@shared/robotContact'
 import { statusMeta } from '@/lib/computerUi'
 import { L } from '@/lib/lang'
 import { ROBOT_DIRECTIONAL, ROBOT_POSE_IMAGES, robotPose } from '@/lib/robotPoses'
@@ -88,11 +89,12 @@ function applyMotion(motion: HudMotion) {
   root.style.setProperty('--pet-lean', motion.lean + 'deg')
   root.style.setProperty('--pet-speed', String(motion.speed))
   root.style.setProperty('--pet-look-x', String(motion.look.x))
-  root.style.setProperty('--pet-face', motion.look.x < 0 ? '-1' : '1')
+  root.style.setProperty('--pet-face', String(motion.face ?? (motion.look.x < 0 ? -1 : 1)))
 }
 
 export default function HudOverlay() {
   const [payload, setPayload] = useState<HudPayload | null>(null)
+  const [touch, setTouch] = useState<{ id: string; verified?: boolean } | null>(null)
   const panel = useRef<HTMLDivElement>(null)
   const dragging = useRef(false)
   const lastSignal = useRef('')
@@ -105,8 +107,12 @@ export default function HudOverlay() {
       document.documentElement.dir = value.lang === 'ar' ? 'rtl' : 'ltr'
       setPayload(value)
     }
+    const applyTouchMotion = (value: HudMotion) => {
+      applyMotion(value)
+      if (value.touchId) setTouch({ id: value.touchId, verified: value.touchVerified })
+    }
     const off = window.nt.on<HudPayload>('computer:hud', value => { received = true; apply(value) })
-    const offMotion = window.nt.on<HudMotion>('computer:hudMotion', applyMotion)
+    const offMotion = window.nt.on<HudMotion>('computer:hudMotion', applyTouchMotion)
     void hud.payload().then(value => { if (live && !received && value) apply(value) })
     return () => { live = false; off(); offMotion() }
   }, [])
@@ -114,7 +120,13 @@ export default function HudOverlay() {
   useLayoutEffect(() => {
     const element = panel.current
     if (!element) return
-    const resize = () => { void hud.setPanelHeight(element.offsetHeight) }
+    let lastH = -1
+    const resize = () => {
+      const h = element.offsetHeight
+      if (h === lastH) return
+      lastH = h
+      void hud.setPanelHeight(h)
+    }
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(element)
@@ -127,7 +139,17 @@ export default function HudOverlay() {
       hovered = next
       void hud.setInteractive(next)
     }
-    const move = (e: MouseEvent) => hit(dragging.current || !!document.elementFromPoint(e.clientX, e.clientY)?.closest('button, .pet-glass'))
+    let raf = 0
+    let pending: { x: number; y: number } | null = null
+    const move = (e: MouseEvent) => {
+      pending = { x: e.clientX, y: e.clientY }
+      if (raf) return
+      raf = window.requestAnimationFrame(() => {
+        raf = 0
+        if (!pending) return
+        hit(dragging.current || !!document.elementFromPoint(pending.x, pending.y)?.closest('button, .pet-glass'))
+      })
+    }
     const leave = () => { if (!dragging.current) hit(false) }
     const release = () => {
       if (dragging.current) { dragging.current = false; void hud.dragEnd() }
@@ -136,6 +158,7 @@ export default function HudOverlay() {
     window.addEventListener('blur', release)
     document.addEventListener('mouseleave', leave)
     return () => {
+      if (raf) window.cancelAnimationFrame(raf)
       window.removeEventListener('mousemove', move)
       window.removeEventListener('blur', release)
       document.removeEventListener('mouseleave', leave)
@@ -148,6 +171,11 @@ export default function HudOverlay() {
     if (signal && lastSignal.current !== signal) chime(!!payload?.askId)
     lastSignal.current = signal
   }, [signal, payload?.askId])
+  useEffect(() => {
+    if (!touch) return
+    const timer = window.setTimeout(() => setTouch(null), 550)
+    return () => window.clearTimeout(timer)
+  }, [touch])
 
   if (!payload) return null
   const { lang, status, action, expanded, askId } = payload
@@ -155,9 +183,10 @@ export default function HudOverlay() {
   const meta = payload.tool ? toolMeta(payload.tool, {}, lang) : null
   const desktopTool = ['computer', 'progress'].includes(payload.tool) || !payload.tool
   const pose = payload.enter ? 'hero' : robotPose({
-    status, actionKind: desktopTool ? action?.kind : undefined, actionPose: desktopTool ? action?.pose : undefined, toolCat: meta?.cat
+    status, actionKind: desktopTool ? action?.kind : payload.tool, actionPose: desktopTool ? action?.pose : undefined, toolCat: meta?.cat
   })
   const statusLabel = statusMeta(status, lang).label
+  const contact = robotContact(pose)
   const text = payload.message || (meta && !desktopTool ? meta.label : payload.activity || payload.thought || statusLabel)
   const paused = status === 'paused'
   const takeover = status === 'takeover'
@@ -188,6 +217,10 @@ export default function HudOverlay() {
           {payload.windowTitle && <span className="pet-tech-win" dir="auto">«{payload.windowTitle.slice(0, 36)}»</span>}
         </div>
         <Speech key={askId || payload.turn} text={text} askId={askId} lang={lang} />
+        {action?.usesSystemCursor && <span className="pet-syscursor">{t('يستخدم مؤشر النظام', 'Using system cursor')}</span>}
+        {action && !action.usesSystemCursor && (action.method === 'uia-invoke' || action.method === 'uia-set-value') && (
+          <span className="pet-syscursor">{t('تنفيذ مباشر دون مؤشر النظام', 'Direct — no system cursor')}</span>
+        )}
       </aside>}
     </div>
     <div className="pet-body">
@@ -204,11 +237,20 @@ export default function HudOverlay() {
         onPointerUp={release} onLostPointerCapture={release} onPointerCancel={release}>
         <span className="pet-aura" />
         <span className="pet-reticle" />
-        {action && <span key={`${action.kind}|${action.pose}`} className="pet-pulse" />}
+        {action && <span key={action.id ?? `${action.kind}|${action.pose}`} className="pet-pulse" />}
+        {touch && contact && (
+          <span
+            key={touch.id}
+            className="pet-touch"
+            style={{ '--tip-x': contact.x + 'px', '--tip-y': contact.y + 'px' } as CSSProperties}
+            data-verified={touch.verified === false ? 'false' : touch.verified ? 'true' : undefined}
+            onAnimationEnd={() => setTouch(null)}
+          />
+        )}
         {pose === 'camera' && <span key={`flash|${action?.kind}|${action?.pose}`} className="pet-flash" />}
         <span className="pet-underglow" />
         <span className="pet-sprite-wrap"><span className="pet-tilt">
-          <img className="pet-sprite" data-directional={ROBOT_DIRECTIONAL.has(pose)} draggable={false} alt="" src={ROBOT_POSE_IMAGES[pose]} />
+          <img key={pose} className="pet-sprite" data-directional={ROBOT_DIRECTIONAL.has(pose)} draggable={false} alt="" src={ROBOT_POSE_IMAGES[pose]} />
         </span></span>
       </button>
     </div>

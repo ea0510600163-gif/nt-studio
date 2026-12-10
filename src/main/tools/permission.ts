@@ -153,6 +153,23 @@ function assess(toolName: string, args: unknown, cwd?: string): RiskVerdict {
     return { risky: true, reason: 'تنفيذ JavaScript تعسفي داخل الصفحة المفتوحة (قد تقرأ الجلسة المخزّنة فيها)', destructive: false, critical: false }
   if (toolName === 'computer' && String(a.action ?? '') === 'clipboard_read')
     return { risky: true, reason: 'قراءة محتوى الحافظة — قد تحوي كلمة سر أو نصاً حساساً منسوخاً', destructive: false, critical: true }
+  if (toolName === 'computer') {
+    const directName = (o: Record<string, unknown>) => {
+      const act = String(o.action ?? '')
+      if (act !== 'invoke_element' && act !== 'set_value') return null
+      const label = String(o.target ?? o.element_ref ?? '').trim()
+      return act === 'invoke_element'
+        ? `تفعيل مباشر لعنصر${label ? ` «${label}»` : ''} عبر InvokePattern دون مؤشر النظام`
+        : `تعيين قيمة مباشر لحقل${label ? ` «${label}»` : ''} عبر ValuePattern دون كتابة فيزيائية`
+    }
+    const direct = directName(a)
+    if (direct) return { risky: true, reason: direct, destructive: false, critical: false }
+    const steps = Array.isArray(a.steps) ? (a.steps as Record<string, unknown>[]) : []
+    for (const step of steps) {
+      const d = directName(step ?? {})
+      if (d) return { risky: true, reason: `${d} (ضمن دفعة)`, destructive: false, critical: false }
+    }
+  }
   if (toolName === 'web_open') {
     try {
       const target = normalizeWebTarget(String(a.target ?? ''))

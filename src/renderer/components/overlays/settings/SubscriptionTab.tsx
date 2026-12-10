@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ExternalLink, KeyRound, LoaderCircle, RefreshCw, Wallet } from 'lucide-react'
+import { ChevronDown, ExternalLink, KeyRound, LoaderCircle, RefreshCw, Wallet } from 'lucide-react'
 import type { AccountState, AccountWallet, AccountWalletEvent } from '@shared/ipc'
 import { useLang, L } from '@/lib/i18n'
 import { SectionCard } from '@/components/settingsShared'
@@ -114,20 +114,23 @@ export default function SubscriptionTab() {
             <ExternalLink size={14} /> {L(lang, 'اختيار Starter', 'Choose Starter')}
           </button>
         </div>}
-        {account?.authenticated && <div className="set-stack mt-4">
-          <div>
-            <label className="set-label" htmlFor="license-key">{L(lang, 'تفعيل شراء Gumroad', 'Activate a Gumroad purchase')}</label>
-            <p className="set-hint">{L(lang, 'أدخل مفتاح الترخيص الظاهر في إيصال الشراء. يجب أن يطابق البريد المسجل في حسابك.', 'Enter the license key from your receipt. Its purchase email must match your account email.')}</p>
+        {account?.authenticated && <details className="provider-details mt-4">
+          <summary>{L(lang, 'لديّ مفتاح ترخيص من Gumroad', 'I have a Gumroad license key')}<ChevronDown size={16} /></summary>
+          <div className="provider-details-body">
+            <div>
+              <label className="set-label" htmlFor="license-key">{L(lang, 'تفعيل شراء Gumroad', 'Activate a Gumroad purchase')}</label>
+              <p className="set-hint">{L(lang, 'استخدمه فقط إذا اشتريت ولم يصل الرصيد بعد: أدخل مفتاح الترخيص من إيصال الشراء، ويجب أن يطابق بريد الشراء بريد حسابك. عادة يصل الرصيد تلقائيًا بعد تأكيد الدفعة.', 'Use this only if you bought a plan and the credits have not arrived: enter the license key from your receipt; the purchase email must match your account email. Credits normally arrive automatically once the payment is confirmed.')}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input id="license-key" dir="ltr" autoComplete="off" className="field mono min-w-0 flex-1" value={licenseKey} maxLength={64} onChange={(e) => setLicenseKey(e.target.value)} placeholder={L(lang, 'مفتاح الترخيص', 'License key')} />
+              <button className="btn btn-brass" disabled={licenseBusy || !/^[A-Za-z0-9-]{8,64}$/.test(licenseKey.trim())} onClick={() => void activateLicense()}>
+                {licenseBusy ? <LoaderCircle size={14} className="spin" /> : <KeyRound size={14} />}
+                {L(lang, 'تفعيل', 'Activate')}
+              </button>
+            </div>
+            {licenseNotice && <p role={licenseFailure ? 'alert' : 'status'} className={`set-hint ${licenseFailure ? 'text-coral' : 'text-jade'}`}>{licenseNotice}</p>}
           </div>
-          <div className="flex flex-wrap gap-2">
-            <input id="license-key" dir="ltr" autoComplete="off" className="field mono min-w-0 flex-1" value={licenseKey} maxLength={64} onChange={(e) => setLicenseKey(e.target.value)} placeholder={L(lang, 'مفتاح الترخيص', 'License key')} />
-            <button className="btn btn-brass" disabled={licenseBusy || !/^[A-Za-z0-9-]{8,64}$/.test(licenseKey.trim())} onClick={() => void activateLicense()}>
-              {licenseBusy ? <LoaderCircle size={14} className="spin" /> : <KeyRound size={14} />}
-              {L(lang, 'تفعيل', 'Activate')}
-            </button>
-          </div>
-          {licenseNotice && <p role={licenseFailure ? 'alert' : 'status'} className={`set-hint ${licenseFailure ? 'text-coral' : 'text-jade'}`}>{licenseNotice}</p>}
-        </div>}
+        </details>}
         <div className="flex flex-wrap gap-2 mt-4">
           <button className="btn btn-brass" disabled={busy} onClick={() => void refresh()}><RefreshCw size={14} className={busy ? 'spin' : undefined} /> {L(lang, 'تحديث', 'Refresh')}</button>
           <button className="btn" disabled={busy} onClick={() => { setBusy(true); void window.nt.account.openCheckout(null).catch(() => setError(true)).finally(() => setBusy(false)) }}><ExternalLink size={14} /> {L(lang, 'عرض الباقات', 'View plans')}</button>

@@ -100,11 +100,18 @@ test('الوصف يقتطع المعطيات الطويلة ويحدّد عدد 
   assert.ok(d.details.every((x) => x.value.length <= 161))
 })
 
-test('أيقونات المنصات: مسارات أصلية للمعروفة وبديل حرفي يحمل اسم الموصل لغيرها', async () => {
-  const source = await (await import('node:fs/promises')).readFile(new URL('src/renderer/lib/platforms.tsx', ROOT), 'utf8')
+test('أيقونات المنصات: صورة ملونة لكل موصّل وبديل حرفي احتياطي', async () => {
+  const fs = await import('node:fs/promises')
+  const source = await fs.readFile(new URL('src/renderer/lib/platforms.tsx', ROOT), 'utf8')
   assert.match(source, /export function PlatformIcon/)
-  for (const path of ['github', 'supabase', 'gumroad']) assert.match(source, new RegExp(`${path}:\\s*$`, 'm'))
-  assert.match(source, /viewBox="0 0 24 24"/)
+  assert.match(source, /connector-imgs\/\$\{id\}\.png/)
+  assert.match(source, /brand-img/)
+  const pngMagic = [137, 80, 78, 71, 13, 10, 26, 10]
+  for (const id of PLATFORM_IDS) {
+    const png = await fs.readFile(new URL(`src/renderer/assets/connector-imgs/${id}.png`, ROOT))
+    assert.ok(png.length > 5000, id)
+    assert.deepEqual([...png.subarray(0, 8)], pngMagic, id)
+  }
   assert.match(source, /PLATFORMS\[id\]\.name\.en\.charAt\(0\)\.toUpperCase\(\)/)
 })
 

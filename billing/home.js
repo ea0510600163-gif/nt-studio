@@ -29,7 +29,7 @@ siteLanguage({
   intro: ['قل ما تريد بناؤه، ودع Pilot يقرؤه وينفّذه: يكتب الملفات ويعدّلها، يشغّل الأوامر والاختبارات، ويفتح المعاينة حيًّا أمامك. نموذج مدار المدمج جاهز للعمل فورًا، أو صل مزوّدي النماذج الذين تفضّلهم بمفاتيحك الخاصة.', 'Describe what you want to build — and let Pilot read, write, run and preview it live in one Windows workspace. Madar works out of the box, or bring your own model providers with your own keys.'],
   downloadPage: ['التحميل', 'Download'],
   download: ['حمّل Pilot مجانًا', 'Download Pilot free'],
-  tryDemo: ['جرّب نسخة المتصفح', 'Try the web demo'],
+  freeLine: ['تنزيل مجاني · Windows 10/11 · 100 كريديت ترحيبي عند أول دخول', 'Free download · Windows 10/11 · 100 welcome credits on first sign-in'],
   featureTitle: ['كل ما تحتاجه… في نافذة واحدة', 'Everything you need — in one window'],
   coding: ['مشروعك كاملًا تحت السيطرة', 'Your full project, under control'],
   codingBody: ['تصفّح الملفات، راجع الفروقات قبل تطبيقها، وشغّل البناء والاختبارات من طرفية مدمجة — بلا تنقّل بين النوافذ.', 'Browse files, review diffs before they apply, and run builds and tests from the built-in terminal — no window-hopping.'],

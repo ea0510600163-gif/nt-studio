@@ -4,7 +4,7 @@ import { join } from 'path'
 import type { AgentEvent, ComputerControlAction, ComputerState, HudMotion, HudPayload, Lang } from '@shared/types'
 import { log } from '../logger'
 import { HudConversation } from './hudConversation'
-import { clamp, entryPoint, hudLayout, hudShouldShow, hudTipOffset, hudTrackingPose, PET_HEIGHT, PET_WIDTH, type HudPoint } from './hudRules'
+import { clamp, entryPoint, hudLayout, hudShouldShow, hudTipOffset, hudTrackingPose, resolveContact, PET_HEIGHT, PET_WIDTH, type HudPoint } from './hudRules'
 
 const WINDOWS_CAPTURE_EXCLUSION_BUILD = 19041
 const ENTRY_MS = 1450
@@ -23,6 +23,9 @@ class FloatingHudManager {
   private animTo: HudPoint = { x: 0, y: 0 }
   private animStart = 0
   private animDur = 0
+  private animPath: HudPoint[] | null = null
+  private animSegDurs: number[] = []
+  private trackGen = 0
   private hover = false
   private expanded = false
   private readable = false
@@ -31,7 +34,9 @@ class FloatingHudManager {
   private position: HudPoint | null = null
   private work: Electron.Rectangle | null = null
   private frame: Electron.Rectangle | null = null
-  private motion: HudMotion = { centerX: PET_WIDTH / 2, panelBelow: false, lean: 0, speed: 0, look: { x: 0, y: 0 } }
+  private motion: HudMotion = { centerX: PET_WIDTH / 2, panelBelow: false, lean: 0, speed: 0, look: { x: 0, y: 0 }, face: 1 }
+  private contactFlipped = false
+  private pendingTouch: { gen: number; id: string; verified?: boolean } | null = null
   private panelHeight = 0
   private state: ComputerState | null = null
   private chat = new HudConversation()
@@ -90,8 +95,11 @@ class FloatingHudManager {
     return this.home ?? { x: work.x + work.width - PET_WIDTH / 2 - 12, y: work.y + work.height - PET_HEIGHT / 2 - 12 }
   }
 
+  private hasEntered = false
+
   private ensureWindow() {
-    if (this.win) return
+    if (this.win && !this.win.isDestroyed()) return
+    this.win = null
     this.work = screen.getPrimaryDisplay().workArea
     this.position = this.destination()
     const win = new BrowserWindow({
@@ -121,7 +129,6 @@ class FloatingHudManager {
       screen.off('display-metrics-changed', fit)
       screen.off('display-removed', fit)
       screen.off('display-added', fit)
-      this.stopMotion()
       this.win = null
       this.ready = false
       this.frame = null
@@ -129,7 +136,15 @@ class FloatingHudManager {
       this.drag = null
       this.panelHeight = 0
       this.expanded = false
+      this.hasEntered = false
       this.previous = ''
+      this.stopMotion()
+    })
+    win.webContents.on('render-process-gone', () => {
+      this.drag = null
+      this.ready = false
+      this.stopMotion()
+      this.applyHitTest()
     })
     win.webContents.on('did-finish-load', () => {
       this.ready = true
@@ -184,34 +199,119 @@ class FloatingHudManager {
       this.startMotion()
       return
     }
+    if (this.hasEntered) {
+      if (this.work) this.place(this.destination(), this.position)
+      return
+    }
+    this.hasEntered = true
     this.entryAt = systemPreferences.getAnimationSettings().prefersReducedMotion ? 0 : performance.now()
-    this.animKind = this.entryAt ? 'entry' : null
     this.tick()
     if (this.entryAt) this.startMotion()
   }
 
-  trackToPhysical(physX: number, physY: number, physW: number, physH: number, durMs: number, pose: string, kind: string) {
-    if (!this.work || ![physX, physY, physW, physH].every(Number.isFinite) || physW <= 0 || physH <= 0) return
+  private tipPoint(physX: number, physY: number, physW: number, physH: number): HudPoint {
     const bounds = screen.getPrimaryDisplay().bounds
-    const tip = {
+    return {
       x: bounds.x + (clamp(physX, 0, physW) / physW) * bounds.width,
       y: bounds.y + (clamp(physY, 0, physH) / physH) * bounds.height
     }
+  }
+
+  private resolveTip(physX: number, physY: number, physW: number, physH: number, pose: string, kind: string, from: HudPoint) {
+    return resolveContact(this.tipPoint(physX, physY, physW, physH), from, hudTrackingPose(kind, pose), this.work ?? undefined)
+  }
+
+  trackToPhysical(physX: number, physY: number, physW: number, physH: number, durMs: number, pose: string, kind: string, touchId?: string, touchVerified?: boolean) {
+    if (!this.work || ![physX, physY, physW, physH].every(Number.isFinite) || physW <= 0 || physH <= 0) return
+    if (this.expanded || this.readable || this.drag) {
+      if (touchId) this.emitTouch(touchId, touchVerified)
+      return
+    }
     const from = this.position ?? this.destination()
-    const off = hudTipOffset(hudTrackingPose(kind, pose), tip.x < from.x)
+    this.trackGen++
     this.entryAt = 0
     this.animKind = 'track'
+    this.animPath = null
     this.animFrom = from
-    this.animTo = { x: tip.x - off.x, y: tip.y - off.y }
+    const resolved = this.resolveTip(physX, physY, physW, physH, pose, kind, from)
+    this.contactFlipped = resolved.flipped
+    this.motion = { ...this.motion, face: resolved.flipped ? -1 : 1 }
+    this.pendingTouch = touchId ? { gen: this.trackGen, id: touchId, verified: touchVerified } : null
+    this.animTo = resolved.center
     this.animStart = performance.now()
-    this.animDur = Math.max(80, Math.min(1500, durMs || 200))
+    this.animDur = systemPreferences.getAnimationSettings().prefersReducedMotion
+      ? 1
+      : Math.max(80, Math.min(1500, durMs || 200))
     this.applyHitTest()
     this.startMotion()
     this.tick()
   }
 
+  trackPathToPhysical(
+    points: { x: number; y: number }[],
+    dursMs: number[],
+    physW: number,
+    physH: number,
+    pose: string,
+    kind: string,
+    touchId?: string,
+    touchVerified?: boolean
+  ) {
+    if (!this.work || points.length < 1 || physW <= 0 || physH <= 0) return
+    if (!points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)) || !dursMs.every((d) => Number.isFinite(d))) return
+    if (this.expanded || this.readable || this.drag) {
+      if (touchId) this.emitTouch(touchId, touchVerified)
+      return
+    }
+    const from = this.position ?? this.destination()
+    this.trackGen++
+    this.entryAt = 0
+    this.animKind = 'track'
+    const reduced = systemPreferences.getAnimationSettings().prefersReducedMotion
+    const last = points[points.length - 1]
+    const resolved = this.resolveTip(last.x, last.y, physW, physH, pose, kind, from)
+    this.contactFlipped = resolved.flipped
+    this.motion = { ...this.motion, face: resolved.flipped ? -1 : 1 }
+    this.pendingTouch = touchId ? { gen: this.trackGen, id: touchId, verified: touchVerified } : null
+    const trackPose = hudTrackingPose(kind, pose)
+    const centers = points.map((p) => {
+      const tip = this.tipPoint(p.x, p.y, physW, physH)
+      const off = hudTipOffset(trackPose, resolved.flipped)
+      return { x: tip.x - off.x, y: tip.y - off.y }
+    })
+    this.animPath = [from, ...centers]
+    this.animSegDurs = dursMs.map((d) => (reduced ? 1 : Math.max(60, Math.min(1500, d || 200))))
+    while (this.animSegDurs.length < centers.length) this.animSegDurs.push(200)
+    this.animFrom = from
+    this.animTo = centers[centers.length - 1]
+    this.animStart = performance.now()
+    this.animDur = this.animSegDurs.reduce((a, b) => a + b, 0)
+    this.applyHitTest()
+    this.startMotion()
+    this.tick()
+  }
+
+  cancelTracking() {
+    this.trackGen++
+    this.animKind = null
+    this.animPath = null
+    this.pendingTouch = null
+    this.contactFlipped = false
+    this.motion = { ...this.motion, face: 1 }
+    this.entryAt = 0
+    this.applyHitTest()
+    this.stopMotion()
+  }
+
+  emitTouch(execId: string, verified?: boolean) {
+    if (!execId || !this.win || this.win.isDestroyed() || !this.ready || !this.visible) return
+    this.win.webContents.send('computer:hudMotion', { ...this.motion, touchId: execId, touchVerified: verified })
+  }
+
   private startMotion() {
-    if (!this.timer && this.ready && this.visible && !this.hiddenTimer) this.timer = setInterval(() => this.tick(), TICK_MS)
+    if (!this.timer && this.ready && this.visible && !this.hiddenTimer) {
+      this.timer = setInterval(() => this.tick(), TICK_MS)
+    }
   }
 
   private stopMotion() {
@@ -229,18 +329,44 @@ class FloatingHudManager {
     }
     const previous = this.position
     if (this.animKind === 'track' && this.animDur > 0) {
-      const t = clamp((performance.now() - this.animStart) / this.animDur, 0, 1)
-      const e = t * t * t * (t * (t * 6 - 15) + 10)
-      const point = {
-        x: this.animFrom.x + (this.animTo.x - this.animFrom.x) * e,
-        y: this.animFrom.y + (this.animTo.y - this.animFrom.y) * e
+      const gen = this.trackGen
+      const elapsed = performance.now() - this.animStart
+      let point = this.animTo
+      let done = elapsed >= this.animDur
+      if (this.animPath && this.animPath.length > 1) {
+        let rest = elapsed
+        point = this.animPath[this.animPath.length - 1]
+        for (let i = 0; i < this.animSegDurs.length; i++) {
+          const segDur = this.animSegDurs[i]
+          const a = this.animPath[i]
+          const b = this.animPath[i + 1]
+          if (!a || !b) break
+          const local = clamp(rest / Math.max(1, segDur), 0, 1)
+          const e = local * local * local * (local * (local * 6 - 15) + 10)
+          point = { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e }
+          if (rest < segDur) break
+          rest -= segDur
+        }
+      } else {
+        const t = clamp(elapsed / this.animDur, 0, 1)
+        const e = t * t * t * (t * (t * 6 - 15) + 10)
+        point = {
+          x: this.animFrom.x + (this.animTo.x - this.animFrom.x) * e,
+          y: this.animFrom.y + (this.animTo.y - this.animFrom.y) * e
+        }
       }
       this.place(point, previous, true)
-      if (t >= 1) {
+      if (gen !== this.trackGen) return
+      if (done) {
+        const pending = this.pendingTouch
+        this.pendingTouch = null
+        this.hover = false
         this.animKind = null
+        this.animPath = null
         this.stopMotion()
         this.applyHitTest()
         this.push()
+        if (pending && pending.gen === this.trackGen) this.emitTouch(pending.id, pending.verified)
       }
       return
     }
@@ -250,8 +376,10 @@ class FloatingHudManager {
       if (progress >= 1) this.entryAt = 0
       this.place(point, previous)
       if (!this.entryAt) {
+        this.hover = false
         this.animKind = null
         this.stopMotion()
+        this.applyHitTest()
         this.push()
       }
       return
@@ -260,15 +388,33 @@ class FloatingHudManager {
   }
 
   private place(point: HudPoint, previous: HudPoint | null = null, reach = false) {
-    if (!this.work || !this.win) return
-    const { bounds, centerX, panelBelow } = hudLayout(this.work, point, this.panelHeight, reach)
+    if (!this.work || !this.win || this.win.isDestroyed()) return
+    const laid = hudLayout(this.work, point, this.panelHeight, reach)
+    const bounds = laid.bounds
+    const centerX = laid.centerX
+    const panelBelow = laid.panelBelow
+    if (reach && !this.entryAt) {
+      const bodyH = Math.min(PET_HEIGHT, this.work.height)
+      const actualX = bounds.x + centerX
+      const actualY = panelBelow ? bounds.y + bodyH / 2 : bounds.y + bounds.height - bodyH / 2
+      const dx = Math.round(point.x - actualX)
+      const dy = Math.round(point.y - actualY)
+      if (dx !== 0 || dy !== 0) {
+        bounds.x += dx
+        bounds.y += dy
+      }
+    }
     if (this.entryAt) bounds.x += Math.round(Math.max(0, point.x - (this.work.x + this.work.width - PET_WIDTH / 2)))
     const dx = previous ? point.x - previous.x : 0
     const dy = previous ? point.y - previous.y : 0
     const next: HudMotion = {
       centerX, panelBelow, lean: Math.round(clamp(dx * 0.6, -16, 16)),
       speed: Math.min(1, Math.round(Math.hypot(dx, dy)) / 16),
-      look: Math.abs(dx) + Math.abs(dy) > 1 ? { x: Math.sign(dx), y: Math.sign(dy) } : this.motion.look
+      look: {
+        x: Math.abs(dx) > 1 ? Math.sign(dx) : this.motion.look.x,
+        y: Math.abs(dy) > 1 ? Math.sign(dy) : this.motion.look.y
+      },
+      face: reach && !this.entryAt ? (this.contactFlipped ? -1 : 1) : this.motion.face
     }
     this.position = point
     const old = this.frame
@@ -276,7 +422,8 @@ class FloatingHudManager {
     else if (old.x !== bounds.x || old.y !== bounds.y) this.win.setPosition(bounds.x, bounds.y)
     this.frame = bounds
     if (next.centerX !== this.motion.centerX || next.panelBelow !== this.motion.panelBelow || next.lean !== this.motion.lean ||
-        next.speed !== this.motion.speed || next.look.x !== this.motion.look.x || next.look.y !== this.motion.look.y) {
+        next.speed !== this.motion.speed || next.look.x !== this.motion.look.x || next.look.y !== this.motion.look.y ||
+        next.face !== this.motion.face) {
       this.motion = next
       if (this.ready) this.win.webContents.send('computer:hudMotion', next)
     }
@@ -284,7 +431,7 @@ class FloatingHudManager {
 
   setPanelHeight(height: number) {
     if (!Number.isFinite(height)) return
-    const next = clamp(Math.ceil(height), 0, 320)
+    const next = clamp(Math.ceil(height / 8) * 8, 0, 320)
     if (next === this.panelHeight) return
     this.panelHeight = next
     if (this.position) this.place(this.position)
@@ -305,7 +452,8 @@ class FloatingHudManager {
   }
 
   private applyHitTest() {
-    this.win?.setIgnoreMouseEvents(!this.drag && !this.expanded && !this.readable && (this.animKind === 'track' || !this.hover), { forward: true })
+    if (!this.win || this.win.isDestroyed()) return
+    this.win.setIgnoreMouseEvents(!this.drag && !this.expanded && !this.readable && (this.animKind === 'track' || !this.hover), { forward: true })
   }
 
   dragStart(x: number, y: number) {
@@ -348,6 +496,8 @@ class FloatingHudManager {
     const { status, thought, lastAction, stuck, ownerSessionId } = this.state
     const ask = this.chat.ask
     const protectedStatus = status === 'paused' || status === 'takeover'
+    const desktopToolNow = !this.chat.tool || this.chat.tool === 'computer' || this.chat.tool === 'progress'
+    const showAction = !!lastAction && desktopToolNow && !protectedStatus && this.chat.status === 'acting'
     return {
       status: protectedStatus ? status : ask ? 'waiting' : ownerSessionId && !this.chat.tool ? status : this.chat.status,
       thought: ownerSessionId || protectedStatus ? thought : '',
@@ -355,7 +505,16 @@ class FloatingHudManager {
       message: ask?.[1] ?? this.chat.message, turn: this.chat.turn, askId: ask?.[0] ?? '',
       stuck: !!stuck, lang: this.lang, expanded: this.expanded, desktopActive: !!ownerSessionId,
       windowTitle: this.state.activeWindowTitle ?? '',
-      action: lastAction ? { kind: lastAction.kind, pose: lastAction.pose ?? '' } : null,
+      action: showAction
+        ? {
+            kind: lastAction.kind,
+            pose: lastAction.pose ?? '',
+            id: lastAction.execId ?? lastAction.id,
+            method: lastAction.method,
+            usesSystemCursor: lastAction.usesSystemCursor,
+            verified: lastAction.verified
+          }
+        : null,
       enter: !!this.entryAt, ...this.motion
     }
   }

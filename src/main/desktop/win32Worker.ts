@@ -35,6 +35,33 @@ export interface Win32UiElement {
   y: number
   width: number
   height: number
+  enabled?: boolean
+  invoke?: boolean
+  setValue?: boolean
+  readOnly?: boolean
+  value?: string
+  offscreen?: boolean
+  ref?: string
+}
+
+export interface Win32ElementState {
+  status?: string
+  found: boolean
+  stale?: boolean
+  matches?: number
+  element?: Win32UiElement | null
+}
+
+export interface Win32DirectResult {
+  status: 'invoked' | 'set' | 'unsupported' | 'ambiguous' | 'disabled' | 'readonly' | 'stale' | 'notfound' | 'timeout' | 'busy' | 'error'
+  element?: Win32UiElement | null
+  post?: Win32UiElement | null
+  readBack?: string | null
+  verified?: boolean
+  matches?: number
+  fgBefore?: string
+  fgAfter?: string
+  error?: string
 }
 
 export interface Win32HitResult {
@@ -82,7 +109,8 @@ export class Win32Worker {
     this.readyPromise = new Promise<void>((resolve, reject) => {
       try {
         this.bootErr = ''
-        const scriptPath = join(tmpdir(), `nt-studio-win32-worker-${process.pid}-${++this.bootId}.ps1`)
+        this.timeoutStreak = 0
+        const scriptPath = join(tmpdir(), `nt-studio-win32-worker-${process.pid}-${++this.bootId}-${Math.random().toString(36).slice(2, 10)}.ps1`)
         writeFileSync(scriptPath, '\uFEFF' + PS_WORKER_SCRIPT, 'utf8')
         this.scriptPath = scriptPath
         const child = spawn(
@@ -225,6 +253,10 @@ export class Win32Worker {
     const f = this.scriptPath
     this.scriptPath = null
     if (f) { try { unlinkSync(f) } catch {} }
+  }
+
+  restart() {
+    this.destroy()
   }
 
   destroy() {

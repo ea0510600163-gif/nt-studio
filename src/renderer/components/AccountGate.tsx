@@ -12,7 +12,13 @@ export default function AccountGate({ children }: { children: React.ReactNode })
   useEffect(() => {
     let changed = false
     const off = window.nt.on<AccountState>('account:changed', (value) => { changed = true; setAccount(value) })
-    void window.nt.account.state().then((value) => { if (!changed) setAccount(value) }).catch(() => { if (!changed) setFailed(true) })
+    void window.nt.account.state().then((value) => { if (!changed) setAccount(value) }).catch(() => {
+      if (changed) return
+      setTimeout(() => {
+        if (changed) return
+        void window.nt.account.state().then((value) => { if (!changed) setAccount(value) }).catch(() => { if (!changed) setFailed(true) })
+      }, 900)
+    })
     return off
   }, [])
 
@@ -54,7 +60,7 @@ export default function AccountGate({ children }: { children: React.ReactNode })
         )}
         {account?.pending && (
           <p role="status" className="mb-3 text-center t-sm text-mute">
-            {L(lang, 'أكمل تسجيل الدخول في المتصفح ثم اختر فتح Pilot.', 'Complete sign-in in your browser, then choose Open Pilot.')}
+            {L(lang, 'أكمل تسجيل الدخول في المتصفح وسيفتح Pilot تلقائيًا.', 'Complete sign-in in your browser and Pilot will open automatically.')}
           </p>
         )}
         {account?.lastEmail && (

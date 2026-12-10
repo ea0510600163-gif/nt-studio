@@ -67,7 +67,7 @@ function FirstRun({ onSaved }: { onSaved: () => void }) {
       <div className="my-auto grid w-full max-w-[980px] items-start gap-12 md:grid-cols-[1fr_1.25fr]">
         <div className="md:sticky md:top-8">
           <div className="mb-6 grid size-14 place-items-center r-5 bg-brass font-display t-3xl font-bold text-[var(--color-accent-ink)]">{L(lang, 'ن', 'N')}</div>
-          <h1 className="font-display t-5xl font-bold leading-[1.45]">{L(lang, 'مرحباً في NT Studio', 'Welcome to NT Studio')}</h1>
+          <h1 className="font-display t-5xl font-bold leading-[1.45]">{L(lang, 'مرحباً في Pilot', 'Welcome to Pilot')}</h1>
           <p className="mt-3 max-w-[36ch] t-lg text-mute">{L(lang, 'وكيل ذكي يعمل بصلاحيات كاملة على جهازك. تصف له ما تريد، فيبني المشروع ويشغّله ويفحصه أو يتحكم بسطح المكتب مباشرة.', 'An AI agent with full access to your machine. Describe what you want and it builds, runs, and inspects the project or controls the desktop directly.')}</p>
           <p className="mt-6 t-md text-faint">{L(lang, 'الخطوة الأولى: أضف مزود النموذج الذي سيفكّر ويقرّر. يمكنك إضافة أكثر من مزود لاحقاً.', 'First step: add the model provider that will think and decide. You can add more providers later.')}</p>
         </div>

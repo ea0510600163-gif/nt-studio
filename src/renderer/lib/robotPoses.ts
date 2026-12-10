@@ -1,5 +1,5 @@
-import type { ComputerAgentStatus, RobotPoseName } from '@shared/types'
-import type { ToolCat } from './toolMeta'
+import type { ComputerAgentStatus, RobotPoseName, ToolCat } from '@shared/types'
+import { ROBOT_ACTION_POSE, ROBOT_CAT_POSE } from '@shared/robotPoseMap'
 import heroImg from '@/assets/robot/hero.png'
 import cameraImg from '@/assets/robot/camera.png'
 import pointerImg from '@/assets/robot/pointer.png'
@@ -10,8 +10,16 @@ import thinkingImg from '@/assets/robot/thinking.png'
 import monitorImg from '@/assets/robot/monitor.png'
 import globeImg from '@/assets/robot/globe.png'
 import folderImg from '@/assets/robot/folder.png'
+import bookImg from '@/assets/robot/book.png'
 import checklistImg from '@/assets/robot/checklist.png'
 import wrenchImg from '@/assets/robot/wrench.png'
+import scrollImg from '@/assets/robot/scroll.png'
+import terminalImg from '@/assets/robot/terminal.png'
+import trashImg from '@/assets/robot/trash.png'
+import agentImg from '@/assets/robot/agent.png'
+import pauseImg from '@/assets/robot/pause.png'
+import doneImg from '@/assets/robot/done.png'
+import alertImg from '@/assets/robot/alert.png'
 
 export const ROBOT_POSE_IMAGES: Record<RobotPoseName, string> = {
   hero: heroImg,
@@ -24,57 +32,21 @@ export const ROBOT_POSE_IMAGES: Record<RobotPoseName, string> = {
   monitor: monitorImg,
   globe: globeImg,
   folder: folderImg,
+  book: bookImg,
   checklist: checklistImg,
-  wrench: wrenchImg
+  wrench: wrenchImg,
+  scroll: scrollImg,
+  terminal: terminalImg,
+  trash: trashImg,
+  agent: agentImg,
+  pause: pauseImg,
+  done: doneImg,
+  alert: alertImg
 }
 
-const ROBOT_ACTION_POSE: Record<string, RobotPoseName> = {
-  screenshot: 'camera',
-  zoom: 'search',
-  inspect_ui: 'monitor',
-  cursor_position: 'pointer',
-  mouse_move: 'pointer',
-  left_click: 'pointer',
-  click: 'pointer',
-  double_click: 'pointer',
-  triple_click: 'pointer',
-  right_click: 'pointer',
-  middle_click: 'pointer',
-  left_click_drag: 'pen',
-  drag: 'pen',
-  left_mouse_down: 'pen',
-  left_mouse_up: 'pen',
-  scroll: 'hero',
-  type: 'keyboard',
-  key: 'keyboard',
-  hold_key: 'keyboard',
-  clipboard_read: 'keyboard',
-  clipboard_write: 'keyboard',
-  wait: 'thinking',
-  open_app: 'wrench',
-  open_url: 'globe',
-  focus_window: 'monitor',
-  list_windows: 'search',
-  restore_studio: 'hero'
-}
+export const ROBOT_DIRECTIONAL: ReadonlySet<RobotPoseName> = new Set(['pointer', 'pen', 'thinking', 'monitor', 'book'])
 
-const ROBOT_CAT_POSE: Record<ToolCat, RobotPoseName> = {
-  read: 'search',
-  edit: 'pen',
-  search: 'search',
-  shell: 'wrench',
-  preview: 'globe',
-  web: 'globe',
-  plan: 'checklist',
-  project: 'folder',
-  memory: 'thinking',
-  system: 'wrench',
-  agent: 'monitor',
-  note: 'hero',
-  other: 'hero'
-}
-
-export const ROBOT_DIRECTIONAL: ReadonlySet<RobotPoseName> = new Set(['pointer', 'pen', 'thinking', 'monitor', 'folder'])
+const STATUS_POSES: ReadonlySet<string> = new Set(['done', 'pause', 'alert'])
 
 export function robotPose(input: {
   status: ComputerAgentStatus
@@ -82,12 +54,13 @@ export function robotPose(input: {
   actionPose?: string
   toolCat?: ToolCat | null
 }): RobotPoseName {
-  if (input.status === 'idle' || input.status === 'done' || input.status === 'error' || input.status === 'paused' || input.status === 'takeover') {
-    return 'hero'
-  }
+  if (input.status === 'done') return 'done'
+  if (input.status === 'paused' || input.status === 'takeover' || input.status === 'waiting') return 'pause'
+  if (input.status === 'error') return 'alert'
+  if (input.status === 'idle') return 'hero'
   const byAction = input.actionKind ? ROBOT_ACTION_POSE[input.actionKind] : undefined
   if (input.status === 'acting') {
-    if (input.actionPose && Object.hasOwn(ROBOT_POSE_IMAGES, input.actionPose)) return input.actionPose as RobotPoseName
+    if (input.actionPose && !STATUS_POSES.has(input.actionPose) && Object.hasOwn(ROBOT_POSE_IMAGES, input.actionPose)) return input.actionPose as RobotPoseName
     if (byAction) return byAction
     if (input.toolCat) return ROBOT_CAT_POSE[input.toolCat]
     return 'monitor'

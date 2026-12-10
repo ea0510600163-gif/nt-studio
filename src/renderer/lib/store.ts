@@ -165,6 +165,7 @@ export const useStore = create<State>((set, get) => ({
     lastAction: null,
     lastActions: [],
     cursor: { x: 640, y: 360, nx: 0.5, ny: 0.5 },
+    hand: { x: 640, y: 360, nx: 0.5, ny: 0.5, source: 'idle', usesSystemCursor: false, updatedAt: 0 },
     screenWidth: 1280,
     screenHeight: 720,
     logicalWidth: 1280,

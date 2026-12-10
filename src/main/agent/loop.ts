@@ -380,7 +380,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
     emit({ t: 'run_end', sessionId: s.id, reason: 'error' })
     return
   }
-  if (!primary.provider.apiKey && !isLocalBaseUrl(primary.provider.baseUrl)) {
+  if (!primary.provider.apiKey && !primary.provider.keyless && !isLocalBaseUrl(primary.provider.baseUrl)) {
     emit({ t: 'notice', sessionId: s.id, level: 'error', text: `مفتاح API غير محفوظ للمزود «${primary.provider.name}».` })
     emit({ t: 'run_end', sessionId: s.id, reason: 'error' })
     return
@@ -388,12 +388,12 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
   s.model = { providerId: primary.provider.id, modelId: primary.model.id }
   const sessionKey = opencodeSessionKey(primary.provider.id, s.projectId)
   const fallbackTarget = resolveModel(settings.fallbackModel)
-  const fallback = fallbackTarget && (fallbackTarget.provider.apiKey || isLocalBaseUrl(fallbackTarget.provider.baseUrl)) ? fallbackTarget : null
+  const fallback = fallbackTarget && (fallbackTarget.provider.apiKey || fallbackTarget.provider.keyless || isLocalBaseUrl(fallbackTarget.provider.baseUrl)) ? fallbackTarget : null
   const active: Active = { fallback, current: primary, sessionId: sessionKey }
   log.info(`run start: ${active.current.provider.name}/${active.current.model.id} رسائل=${s.messages.length} مشروع=${s.projectId ?? 'لا'} session=${sessionKey}`)
   const images = (opts.images ?? []).filter((im) => im.mediaType.startsWith('image/') && im.data)
   if (images.length && !active.current.model.vision) {
-    const visionFallback = active.fallback?.model.vision && (active.fallback.provider.apiKey || isLocalBaseUrl(active.fallback.provider.baseUrl)) ? active.fallback : null
+    const visionFallback = active.fallback?.model.vision && (active.fallback.provider.apiKey || active.fallback.provider.keyless || isLocalBaseUrl(active.fallback.provider.baseUrl)) ? active.fallback : null
     const visionPrimary = listVisionModel()
     const visionTarget = visionFallback ?? visionPrimary
     if (visionTarget && !sameTarget(active.current, visionTarget)) {
@@ -442,7 +442,7 @@ export async function runAgent(s: Session, opts: RunOptions): Promise<void> {
           const initShot = await desktopController.screenshot(true)
           blocks.push({
             type: 'text',
-            text: `[لقطة شاشة حية لسطح المكتب الآن (${initShot.width}×${initShot.height}) | المؤشر عند (${initShot.cursorX}, ${initShot.cursorY}) | النافذة النشطة: «${initShot.activeTitle || 'سطح المكتب'}»]`
+            text: `[لقطة شاشة حية لسطح المكتب الآن (${initShot.width}×${initShot.height}) | مؤشر النظام عند (${initShot.cursorX}, ${initShot.cursorY}) | يد الروبوت عند (${initShot.handX}, ${initShot.handY}) | النافذة النشطة: «${initShot.activeTitle || 'سطح المكتب'}»]`
           })
           blocks.push({ type: 'image', mediaType: initShot.mediaType, data: initShot.data })
         } catch (e) {

@@ -7,7 +7,6 @@ import type { LocalAgentInfo, ProviderPublic } from '../../shared/types'
 import { resolveHeaderTemplates } from '../../shared/endpoint'
 import { inferModel } from '../../shared/models'
 import { getProvider, saveProvider } from '../store/providers'
-import { exec } from '../util/index'
 import { log } from '../logger'
 import {
   DEEPAI_AGENT_ID,
@@ -22,18 +21,17 @@ import {
   type DeepAiAccount,
   type DeepAiEntry
 } from './deepaiLink'
-import {
-  OPENCODE_TOOL_AGENT_ID,
-  OPENCODE_TOOL_NAME,
-  OPENCODE_TOOL_PROVIDER_ID,
-  isFreeToolModel,
-  parseOpencodeModelLines,
-  resolveOpencodeCmd,
-  splitToolModel,
-  toolModelInfo
-} from './opencodeToolLink'
-import { CLINE_TOOL_AGENT_ID, CLINE_TOOL_NAME, CLINE_TOOL_PROVIDER_ID, clineModelInfo, parseClineModels, resolveToolCmd } from './clineToolLink'
-import { KILO_TOOL_AGENT_ID, KILO_TOOL_NAME, KILO_TOOL_PROVIDER_ID, freeKiloModels, isFreeKiloModel, kiloModelInfo, parseKiloModelLines } from './kiloToolLink'
+import { KILO_GATEWAY_BASE_URL, KILO_GATEWAY_CATALOG_URL, KILO_TOOL_AGENT_ID, KILO_TOOL_NAME, KILO_TOOL_PROVIDER_ID, freeKiloModels, kiloModelInfo, kiloShortId, parseGatewayCatalog, type CatalogMeta } from './kiloToolLink'
+
+async function fetchCatalog(url: string, parse: (text: string) => Map<string, CatalogMeta>): Promise<Map<string, CatalogMeta>> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) })
+    if (!res.ok) return new Map()
+    return parse(await res.text())
+  } catch {
+    return new Map()
+  }
+}
 
 const readText = (path: string): string | null => {
   try {
@@ -98,99 +96,12 @@ async function scanDeepAi(): Promise<LocalAgentInfo> {
   }
 }
 
-async function listOpenCodeToolModels(): Promise<string[]> {
-  if (!resolveOpencodeCmd()) return []
-  try {
-    const r = await exec('opencode', ['models'], { shell: true, timeout: 30000 })
-    if (r.code !== 0) return []
-    return parseOpencodeModelLines(r.stdout)
-  } catch {
-    return []
-  }
-}
-
-async function scanOpenCodeTool(): Promise<LocalAgentInfo> {
-  const installed = !!resolveOpencodeCmd()
-  const modelIds = installed ? await listOpenCodeToolModels() : []
-  const linked = getProvider(OPENCODE_TOOL_PROVIDER_ID)
-  return {
-    id: OPENCODE_TOOL_AGENT_ID,
-    name: OPENCODE_TOOL_NAME,
-    installed,
-    signedIn: installed,
-    account: null,
-    detail: modelIds.length ? null : 'no_models',
-    providerId: linked?.id ?? null,
-    linkedModelIds: linked?.models.map((m) => m.id) ?? [],
-    models: modelIds.map((id) => {
-      const { modelID } = splitToolModel(id)
-      const inferred = inferModel(modelID)
-      return { id, name: modelID, free: isFreeToolModel(id), vision: inferred.vision, contextWindow: inferred.contextWindow, maxOutput: inferred.maxOutput }
-    })
-  }
-}
-
-function clineProvidersPath(): string {
-  const root = process.env.CLINE_DIR ? join(process.env.CLINE_DIR, 'data') : join(homedir(), '.cline', 'data')
-  return join(root, 'settings', 'providers.json')
-}
-
-function listClineModels(): string[] {
-  const text = readText(clineProvidersPath())
-  return text ? parseClineModels(text) : []
-}
-
-async function scanClineTool(): Promise<LocalAgentInfo> {
-  const installed = !!resolveToolCmd('cline')
-  const modelIds = listClineModels()
-  const linked = getProvider(CLINE_TOOL_PROVIDER_ID)
-  return {
-    id: CLINE_TOOL_AGENT_ID,
-    name: CLINE_TOOL_NAME,
-    installed,
-    signedIn: installed,
-    account: null,
-    detail: modelIds.length ? null : 'no_models',
-    providerId: linked?.id ?? null,
-    linkedModelIds: linked?.models.map((m) => m.id) ?? [],
-    models: modelIds.map((id) => {
-      const inferred = inferModel(id)
-      return { id, name: id, free: false, vision: inferred.vision, contextWindow: inferred.contextWindow, maxOutput: inferred.maxOutput }
-    })
-  }
-}
-
-async function linkClineTool(modelIds: string[]): Promise<ProviderPublic> {
-  if (!resolveToolCmd('cline')) throw new Error('أداة Cline غير مثبّتة على هذا الجهاز')
-  const wanted = new Set(modelIds)
-  const models = listClineModels().filter((id) => wanted.has(id)).map(clineModelInfo)
-  if (!models.length) throw new Error('اختر نموذجاً واحداً على الأقل')
-  return saveProvider({
-    id: CLINE_TOOL_PROVIDER_ID,
-    name: CLINE_TOOL_NAME,
-    baseUrl: 'http://127.0.0.1',
-    apiStyle: 'openai',
-    apiKey: '',
-    models,
-    tool: 'cline'
-  })
-}
-
-async function listKiloModels(): Promise<string[]> {
-  if (!resolveToolCmd('kilo')) return []
-  try {
-    const r = await exec('kilo', ['models'], { shell: true, timeout: 30000 })
-    if (r.code !== 0) return []
-    return parseKiloModelLines(r.stdout)
-  } catch {
-    return []
-  }
-}
-
 async function scanKiloTool(): Promise<LocalAgentInfo> {
-  const installed = !!resolveToolCmd('kilo')
-  const modelIds = installed ? freeKiloModels(await listKiloModels()) : []
+  const catalog = await fetchCatalog(KILO_GATEWAY_CATALOG_URL, parseGatewayCatalog)
+  const modelIds = freeKiloModels([...catalog.keys()])
+  const installed = catalog.size > 0
   const linked = getProvider(KILO_TOOL_PROVIDER_ID)
+  const linkedIds = new Set((linked?.models.map((m) => kiloShortId(m.id)) ?? []).filter((id) => modelIds.includes(id)))
   return {
     id: KILO_TOOL_AGENT_ID,
     name: KILO_TOOL_NAME,
@@ -198,35 +109,37 @@ async function scanKiloTool(): Promise<LocalAgentInfo> {
     signedIn: installed,
     account: null,
     detail: modelIds.length ? null : 'no_models',
-    providerId: linked?.id ?? null,
-    linkedModelIds: linked?.models.map((m) => m.id) ?? [],
+    providerId: linked && linkedIds.size ? linked.id : null,
+    linkedModelIds: [...linkedIds],
     models: modelIds.map((id) => {
-      const short = id.startsWith('kilo/') ? id.slice('kilo/'.length) : id
-      const inferred = inferModel(short)
-      return { id, name: short, free: isFreeKiloModel(id), vision: inferred.vision, contextWindow: inferred.contextWindow, maxOutput: inferred.maxOutput }
+      const inferred = inferModel(id)
+      const meta = catalog.get(id)
+      return { id, name: id, free: true, vision: meta?.vision ?? inferred.vision, contextWindow: meta?.contextWindow ?? inferred.contextWindow, maxOutput: meta?.maxOutput ?? inferred.maxOutput }
     })
   }
 }
 
 async function linkKiloTool(modelIds: string[]): Promise<ProviderPublic> {
-  if (!resolveToolCmd('kilo')) throw new Error('أداة Kilo Code غير مثبّتة على هذا الجهاز')
-  const wanted = new Set(modelIds)
-  const models = freeKiloModels(await listKiloModels()).filter((id) => wanted.has(id)).map(kiloModelInfo)
+  const wanted = new Set(modelIds.map(kiloShortId))
+  const catalog = await fetchCatalog(KILO_GATEWAY_CATALOG_URL, parseGatewayCatalog)
+  const models = freeKiloModels([...catalog.keys()])
+    .filter((id) => wanted.has(kiloShortId(id)))
+    .map((id) => kiloModelInfo(id, catalog.get(id)))
   if (!models.length) throw new Error('اختر نموذجاً واحداً على الأقل')
   return saveProvider({
     id: KILO_TOOL_PROVIDER_ID,
     name: KILO_TOOL_NAME,
-    baseUrl: 'http://127.0.0.1',
+    baseUrl: KILO_GATEWAY_BASE_URL,
     apiStyle: 'openai',
     apiKey: '',
     models,
-    tool: 'kilo'
+    keyless: true
   })
 }
 
 export async function scanLocalAgents(): Promise<LocalAgentInfo[]> {
-  const [deepAi, openCode, cline, kilo] = await Promise.all([scanDeepAi(), scanOpenCodeTool(), scanClineTool(), scanKiloTool()])
-  return [deepAi, openCode, cline, kilo]
+  const [deepAi, kilo] = await Promise.all([scanDeepAi(), scanKiloTool()])
+  return [deepAi, kilo]
 }
 
 async function linkDeepAi(modelIds: string[]): Promise<ProviderPublic> {
@@ -246,27 +159,8 @@ async function linkDeepAi(modelIds: string[]): Promise<ProviderPublic> {
   })
 }
 
-async function linkOpenCodeTool(modelIds: string[]): Promise<ProviderPublic> {
-  if (!resolveOpencodeCmd()) throw new Error('أداة OpenCode غير مثبّتة على هذا الجهاز')
-  const wanted = new Set(modelIds)
-  const available = await listOpenCodeToolModels()
-  const models = available.filter((id) => wanted.has(id)).map(toolModelInfo)
-  if (!models.length) throw new Error('اختر نموذجاً واحداً على الأقل')
-  return saveProvider({
-    id: OPENCODE_TOOL_PROVIDER_ID,
-    name: OPENCODE_TOOL_NAME,
-    baseUrl: 'http://127.0.0.1',
-    apiStyle: 'openai',
-    apiKey: '',
-    models,
-    tool: 'opencode'
-  })
-}
-
 export async function linkLocalAgent(agentId: string, modelIds: string[]): Promise<ProviderPublic> {
   if (agentId === DEEPAI_AGENT_ID) return linkDeepAi(modelIds)
-  if (agentId === OPENCODE_TOOL_AGENT_ID) return linkOpenCodeTool(modelIds)
-  if (agentId === CLINE_TOOL_AGENT_ID) return linkClineTool(modelIds)
   if (agentId === KILO_TOOL_AGENT_ID) return linkKiloTool(modelIds)
   throw new Error('أداة غير معروفة')
 }

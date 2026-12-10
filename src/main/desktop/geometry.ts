@@ -26,10 +26,8 @@ interface PhysicalPoint {
 export function toPhysicalPoint(x: number, y: number, logical: Size, screen: Size): PhysicalPoint {
   let rawX = Number(x) || 0
   let rawY = Number(y) || 0
-  if (rawX > 0 && rawX < 1 && rawY > 0 && rawY < 1) {
-    rawX = rawX * logical.w
-    rawY = rawY * logical.h
-  }
+  if (rawX > 0 && rawX < 1 && !Number.isInteger(rawX)) rawX = rawX * logical.w
+  if (rawY > 0 && rawY < 1 && !Number.isInteger(rawY)) rawY = rawY * logical.h
   const clampedX = clamp(Math.round(rawX), 0, logical.w)
   const clampedY = clamp(Math.round(rawY), 0, logical.h)
   if (logical.w === screen.w && logical.h === screen.h) {
@@ -100,12 +98,19 @@ export function mapZoomPointToLogical(zx: number, zy: number, plan: ZoomPlan): {
   }
 }
 
+export function pickPrimarySource<T extends { display_id?: string }>(sources: T[], primaryId: string): T | null {
+  if (!primaryId) return null
+  return sources.find((s) => String(s.display_id ?? '') === primaryId) ?? null
+}
+
 export function drawCursorAndRulerOnBgra(
   bgra: Uint8Array | Buffer,
   width: number,
   height: number,
   cursorX: number,
-  cursorY: number
+  cursorY: number,
+  handX?: number,
+  handY?: number
 ): void {
   if (width <= 0 || height <= 0 || bgra.length < width * height * 4) return
 
@@ -154,4 +159,21 @@ export function drawCursorAndRulerOnBgra(
     }
   }
   setPx(cx, cy, 255, 255, 255)
+
+  if (handX != null && handY != null && Number.isFinite(handX) && Number.isFinite(handY)) {
+    const hx = clamp(Math.round(handX), 0, width - 1)
+    const hy = clamp(Math.round(handY), 0, height - 1)
+    const r = 9
+    const corner = (ox: number, oy: number) => {
+      for (let i = 0; i <= 5; i++) {
+        setPx(hx + ox - i * Math.sign(ox || 1), hy + oy, 255, 45, 150)
+        setPx(hx + ox, hy + oy - i * Math.sign(oy || 1), 255, 45, 150)
+      }
+    }
+    corner(-r, -r)
+    corner(r, -r)
+    corner(-r, r)
+    corner(r, r)
+    setPx(hx, hy, 255, 45, 150)
+  }
 }
