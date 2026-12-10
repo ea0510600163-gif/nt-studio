@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /sign-in.html
+Disallow: /sign-in
+
+Sitemap: https://ea0510600163-gif.github.io/pilot-billing/sitemap.xml
