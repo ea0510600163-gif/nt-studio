@@ -56,6 +56,9 @@ test('bridge ticket sign-in verifies state and retains the new account during an
     await account.handleAccountLink(`nt-studio://account/sign-in?ticket=${ticket}&state=${state}`)
     assert.equal((await account.accountState()).email, 'user@example.test')
     assert.equal(await account.accountAccessToken(), 'access-1')
+    await account.handleAccountLink('nt-studio://account/open')
+    assert.equal(exchangeCount, 1)
+    assert.equal((await account.accountState()).email, 'user@example.test')
     const oldLogout = account.signOutAccount()
     await new Promise((resolve) => setImmediate(resolve))
     await account.startAccountSignIn()
@@ -139,7 +142,7 @@ test('openAccountCheckout يصدر تذكرة جسر ويفتح الباقات �
   try {
     await account.openAccountCheckout('starter')
     const first = new URL(opened)
-    assert.equal(first.origin + first.pathname, 'https://ea0510600163-gif.github.io/nt-studio-billing/plans.html')
+    assert.equal(first.origin + first.pathname, 'https://ea0510600163-gif.github.io/pilot-billing/plans.html')
     assert.equal(new URLSearchParams(first.hash.slice(1)).get('bridge'), ticket)
     assert.equal(new URLSearchParams(first.hash.slice(1)).get('plan'), 'starter')
     await account.openAccountCheckout('evil-plan')

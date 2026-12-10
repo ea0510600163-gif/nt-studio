@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $repoRoot = Split-Path -Parent $root
 $projectRef = 'odtsddwvillhlzrvsvqt'
-$siteUrl = 'https://ea0510600163-gif.github.io/nt-studio-billing'
+$siteUrl = 'https://ea0510600163-gif.github.io/pilot-billing'
 $projectUrl = "https://$projectRef.supabase.co"
 $envPath = Join-Path $root '.env'
 Push-Location $repoRoot
@@ -104,7 +104,7 @@ $pairs = @($secrets.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }
 & npx --yes supabase@3.5.0 secrets set @pairs --remote=$projectRef --yes
 if ($LASTEXITCODE -ne 0) { throw 'Setting Edge Function secrets failed.' }
 
-foreach ($fn in 'billing-wallet', 'billing-checkout', 'gumroad-webhook', 'license-activate', 'nt-chat', 'account-bridge') {
+foreach ($fn in 'billing-wallet', 'billing-checkout', 'gumroad-webhook', 'license-activate', 'nt-chat', 'account-bridge', 'account-delete') {
   if (-not (Test-Path -LiteralPath (Join-Path $root "functions\$fn\index.ts"))) { throw "Required Edge Function $fn is missing." }
   "Deploying $fn..."
   & npx --yes supabase@3.5.0 functions deploy $fn --remote=$projectRef --no-verify-jwt --yes
@@ -117,7 +117,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Gumroad webhook registration failed.' }
 
 $auth = @{
   site_url = $siteUrl
-  uri_allow_list = "$siteUrl, $siteUrl/sign-in.html, $siteUrl/plans.html"
+  uri_allow_list = "$siteUrl/**, https://pilot-billing.pages.dev/**, https://ea0510600163-gif.github.io/nt-studio-billing/**"
 }
 if ($googleId) {
   $auth.external_google_enabled = $true

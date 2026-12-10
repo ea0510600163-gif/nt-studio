@@ -59,7 +59,7 @@ export const systemTools: Tool[] = [
   {
     name: 'free_port',
     parallel: true,
-    description: 'Allocate an available local TCP port (skips ports reserved by NT Studio).',
+    description: 'Allocate an available local TCP port (skips ports reserved by Pilot).',
     schema: schema({ start: { type: 'number', description: 'Starting port number (default 3000)' } }),
     async run(i) {
       return ok(String(await findFreePort(Number(i.start) || 3000)))

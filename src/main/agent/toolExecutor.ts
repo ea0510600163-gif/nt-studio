@@ -1,6 +1,6 @@
 import { log } from '../logger'
 import { gateTool } from '../tools/permission'
-import { toolValidationError } from '../tools/types'
+import { coerceToolArgs, toolValidationError } from '../tools/types'
 import type { Tool, ToolContext, ToolResult } from '../tools/types'
 import { abortable, errMsg, isAbort } from '../util/index'
 
@@ -63,10 +63,11 @@ async function runTool(tool: Tool, args: unknown, ctx: ToolContext, timeout: num
 }
 
 export async function executeTool(tool: Tool, input: unknown, ctx: ToolContext, callId: string): Promise<ToolResult> {
-  const args = input ?? {}
+  const raw = input ?? {}
   try {
-    const invalid = validate(tool, args)
+    const invalid = validate(tool, raw)
     if (invalid) return { content: invalid, isError: true }
+    const args = coerceToolArgs(tool, raw)
     const denied = await approve(tool, args, ctx)
     if (denied) return { content: denied, isError: true }
     if (tool.phase) ctx.setPhase(tool.phase)

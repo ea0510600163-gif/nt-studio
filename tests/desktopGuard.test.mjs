@@ -14,7 +14,7 @@ import { windowMatchesQuery, win32Worker } from '../src/main/desktop/win32Worker
  * السبب: حارس الحلقات العام يتجاهل نقرات الإحداثيات عمداً، ولا شيء يقارن
  * الشاشة قبل النقرة وبعدها. الحل: بصمة شاشة (32×24) + عدّاد فعل بصري.
  *
- * المشكلة 5: «ضياع التركيز بين Chrome و Explorer و NT Studio».
+ * المشكلة 5: «ضياع التركيز بين Chrome و Explorer و Pilot».
  * السبب: focusWindow كانت تُعيد ok:true بمجرد العثور على النافذة دون التحقق
  * من أنها صارت Foreground فعلاً. الحل: تحقق + إعادة محاولة، ومطابقة نقية قابلة للاختبار.
  */
@@ -153,7 +153,7 @@ test('مطابقة النافذة: اسم العملية أو العنوان، �
   assert.equal(windowMatchesQuery('New Tab - Google Chrome', 'chrome', 'chrome'), true)
   assert.equal(windowMatchesQuery('Untitled - Notepad', 'notepad', 'Notepad.exe'), true)
   assert.equal(windowMatchesQuery('ملف مستكشف — Explorer', 'explorer', 'مستكشف'), true)
-  assert.equal(windowMatchesQuery('NT Studio', 'electron', 'chrome'), false)
+  assert.equal(windowMatchesQuery('Pilot', 'electron', 'chrome'), false)
   assert.equal(windowMatchesQuery('', '', ''), false)
 })
 

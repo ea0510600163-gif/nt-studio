@@ -50,7 +50,7 @@ export async function registerSupabaseClient(redirectUri: string): Promise<Supab
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      client_name: 'NT Studio',
+      client_name: 'Pilot',
       redirect_uris: [redirectUri],
       token_endpoint_auth_method: 'client_secret_post',
       grant_types: ['authorization_code', 'refresh_token'],
@@ -152,7 +152,7 @@ export function waitForAuthCode(port: number, state: string, signal: AbortSignal
         return
       }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      res.end('<!doctype html><meta charset="utf-8"><title>NT Studio</title><body style="margin:0;height:100vh;display:grid;place-items:center;background:#1d1d1d;color:#f0f0f0;font-family:sans-serif"><p>تم التفويض. أغلق هذه الصفحة وعُد إلى NT Studio.</p></body>')
+      res.end('<!doctype html><meta charset="utf-8"><title>Pilot</title><body style="margin:0;height:100vh;display:grid;place-items:center;background:#1d1d1d;color:#f0f0f0;font-family:sans-serif"><p>تم التفويض. أغلق هذه الصفحة وعُد إلى Pilot.</p></body>')
       finish(() => {
         if (error) reject(new Error(`رُفض التفويض: ${error}`))
         else resolve(code!)

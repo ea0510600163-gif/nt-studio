@@ -68,7 +68,7 @@ async function probe(serverUrl: string, signal?: AbortSignal): Promise<{ challen
   const res = await fetch(serverUrl, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'NT Studio', version: '1.0.0' } } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Pilot', version: '1.0.0' } } }),
     signal
   })
   if (res.ok) {
@@ -140,7 +140,7 @@ export async function discover(id: IntegrationId, signal?: AbortSignal): Promise
 export async function registerClient(server: AuthServer, redirectUri: string, signal?: AbortSignal): Promise<{ clientId: string; clientSecret?: string }> {
   if (!server.registrationEndpoint) throw new Error('هذا الموصل لا يدعم تسجيل العملاء التلقائي — أدخل Client ID وClient Secret')
   const body = {
-    client_name: 'NT Studio',
+    client_name: 'Pilot',
     redirect_uris: [redirectUri],
     grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],

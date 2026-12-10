@@ -17,3 +17,6 @@ verify_jwt = false
 
 [functions.account-bridge]
 verify_jwt = false
+
+[functions.account-delete]
+verify_jwt = false

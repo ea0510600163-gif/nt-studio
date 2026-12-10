@@ -363,16 +363,24 @@ async function init() {
     if (statusKey !== 'failed') return
     options.hidden = false
   }
-  try {
-    const response = await authFetch('settings')
-    if (!response.ok) throw new Error('providers')
-    providers = (await response.json()).external
-    google.disabled = !providers?.google
-    github.disabled = !providers?.github
-    email.disabled = submitEmail.disabled = !providers?.email
-    if (statusKey !== 'failed') announce(!providers?.google || !providers?.github ? 'providerUnavailable' : 'initial')
-  } catch {
-    announce('unavailable')
+  let settingsData
+  for (let attempt = 0; attempt < 3 && !settingsData; attempt++) {
+    try {
+      const response = await authFetch('settings')
+      if (!response.ok) throw new Error('providers')
+      settingsData = await response.json()
+    } catch {
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1200))
+    }
   }
+  if (!settingsData) {
+    announce('unavailable')
+    return
+  }
+  providers = settingsData.external
+  google.disabled = !providers?.google
+  github.disabled = !providers?.github
+  email.disabled = submitEmail.disabled = !providers?.email
+  if (statusKey !== 'failed') announce(!providers?.google || !providers?.github ? 'providerUnavailable' : 'initial')
 }
 void init()

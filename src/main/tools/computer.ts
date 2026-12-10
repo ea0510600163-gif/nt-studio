@@ -212,7 +212,7 @@ export const computerTools: Tool[] = [
         },
         minimize_studio: {
           type: 'boolean',
-          description: 'Minimize NT Studio into the floating desktop mini-HUD so the desktop is unobstructed (default: true)'
+          description: 'Minimize Pilot into the floating desktop mini-HUD so the desktop is unobstructed (default: true)'
         }
       },
       ['action']
@@ -384,14 +384,14 @@ async function runAppAction(i: Record<string, any>, ctx: ToolContext, act: strin
         if (act === 'minimize_studio') {
           desktopController.minimizeStudio()
           const shot = await desktopController.screenshot(true)
-          return ok('صُغّرت نافذة NT Studio. اللقطة تعرض سطح المكتب بعد التصغير.', [
+          return ok('صُغّرت نافذة Pilot. اللقطة تعرض سطح المكتب بعد التصغير.', [
             { mediaType: shot.mediaType, data: shot.data }
           ])
         }
 
         if (act === 'restore_studio') {
           desktopController.restoreStudio()
-          return ok('أُعيد إظهار نافذة NT Studio.')
+          return ok('أُعيد إظهار نافذة Pilot.')
         }
 
         if (act === 'focus_window') {

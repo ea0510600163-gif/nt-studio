@@ -51,9 +51,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const upstreamBase = env('UPSTREAM_BASE_URL', 'https://api.subq.ai/v1')
   const upstreamKey = env('UPSTREAM_API_KEY')
   const upstreamModel = env('UPSTREAM_MODEL', 'subq-savant-1.4')
-  const rates = creditRates() ?? { inputPerMillion: 0.14, outputPerMillion: 0.28, creditUsd: 0.001 }
+  const rates = creditRates()
 
-  if (!supabaseUrl || !publishable || !secret || !upstreamKey) {
+  if (!supabaseUrl || !publishable || !secret || !upstreamKey || !rates) {
     return json({ error: 'server_not_configured' }, 500)
   }
 

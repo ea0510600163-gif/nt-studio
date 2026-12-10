@@ -23,6 +23,7 @@ const PROBES: [string, string, string[]][] = [
   ['pip', 'pip', ['--version']],
   ['git', 'git', ['--version']],
   ['winget', 'winget', ['--version']],
+  ['pwsh', 'pwsh', ['-v']],
   ['go', 'go', ['version']],
   ['dotnet', 'dotnet', ['--version']],
   ['java', 'java', ['-version']],
@@ -64,5 +65,5 @@ export function fingerprintText(fp?: Fingerprint): string {
   if (!fp) return '(لم تُفحص البيئة بعد)'
   const have = Object.entries(fp.tools).filter(([, v]) => v).map(([k, v]) => `${k} ${String(v).replace(/^[a-zA-Z .]*?(?=\d)/, '')}`)
   const miss = Object.entries(fp.tools).filter(([, v]) => !v).map(([k]) => k)
-  return `${fp.os} ${fp.arch} | ${fp.cpu} | ${fp.ramGB}GB RAM\nمثبّت: ${have.join(', ') || 'لا شيء'}\nغير مثبّت: ${miss.join(', ') || 'لا شيء'}\nمدير الحزم المفضّل: ${fp.packageManager}`
+  return `${fp.os} ${fp.arch} | ${fp.cpu} | ${fp.ramGB}GB RAM\nمثبّت: ${have.join(', ') || 'لا شيء'}\nغير مثبّت: ${miss.join(', ') || 'لا شيء'}\nShell الافتراضي لأوامر PowerShell: Windows PowerShell 5.1${fp.tools.pwsh ? ' + PowerShell ' + String(fp.tools.pwsh).replace(/^[a-zA-Z .]*?(?=\d)/, '') : ''}`
 }

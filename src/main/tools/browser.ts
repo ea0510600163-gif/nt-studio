@@ -163,7 +163,7 @@ export const browserTools: Tool[] = [
         if (!Number.isInteger(port) || port < 1 || port > 65535)
           return fail(`منفذ غير صالح: ${JSON.stringify(i.port)}. أرسل رقماً صحيحاً بين 1 و65535.`)
         if (isAppPort(port))
-          return fail(`المنفذ ${port} هو منفذ NT Studio نفسه (خادم الواجهة أثناء التطوير). استخدم free_port للحصول على منفذ آخر ثم شغّل خادمك عليه.`)
+          return fail(`المنفذ ${port} هو منفذ Pilot نفسه (خادم الواجهة أثناء التطوير). استخدم free_port للحصول على منفذ آخر ثم شغّل خادمك عليه.`)
         const waitSec = Math.min(Math.max(Number(i.wait_sec) || 60, 5), 300)
         const up = await waitForPort(port, waitSec * 1000, ctx.signal)
         if (!up) return fail(`المنفذ ${port} لم يستجب خلال ${waitSec} ثانية. تحقق من مخرجات الخادم عبر read_process_output ومن أن الأمر يعمل فعلاً.`)
@@ -182,7 +182,7 @@ export const browserTools: Tool[] = [
         if (u.protocol !== 'http:' && u.protocol !== 'https:')
           return fail(`بروتوكول غير مدعوم: ${u.protocol}. الصيغ المقبولة: localhost:PORT أو http(s)://… أو مسار ملف مطلق.`)
         url = u.href
-        if (isAppPort(Number(u.port || 0))) hint = '\n⚠ هذا هو خادم NT Studio نفسه.'
+        if (isAppPort(Number(u.port || 0))) hint = '\n⚠ هذا هو خادم Pilot نفسه.'
       } else if (i.path) {
         const raw = String(i.path).trim()
         if (!raw) return fail('مسار فارغ. أعطِ ملف HTML بمسار مطلق أو مجلداً يحتوي index.html.')
@@ -298,14 +298,14 @@ export const browserTools: Tool[] = [
   {
     name: 'browser_type',
     phase: 'testing',
-    description: 'Type text into an input/textarea (focus + real text insertion, works with React-controlled inputs). clear=true replaces existing text. submit=true presses Enter afterwards.',
-    schema: schema({ ...targetProps, value: { type: 'string' }, clear: { type: 'boolean' }, submit: { type: 'boolean' } }, ['value']),
+    description: 'Type text into an input/textarea (focus + real text insertion, works with React-controlled inputs). By default the text is inserted at the cursor and existing content is kept; clear=true selects and replaces the existing text first. submit=true presses Enter afterwards.',
+    schema: schema({ ...targetProps, value: { type: 'string' }, clear: { type: 'boolean', description: 'Replace existing field text before typing (default false: keep existing text)' }, submit: { type: 'boolean' } }, ['value']),
     async run(i, ctx) {
       const n = need(ctx)
       if (n) return fail(n)
       if (i.ref == null && !i.selector && !i.text) return fail('حدّد الحقل عبر ref من أحدث browser_snapshot (أو selector/text). خذ لقطة جديدة أولاً ولا تستخدم أرقام لقطة قديمة.')
       const before = errCount()
-      const r = await preview.exec<any>(resolverJs({ ref: i.ref, selector: i.selector, text: i.text, focus: true, clear: i.clear !== false }))
+      const r = await preview.exec<any>(resolverJs({ ref: i.ref, selector: i.selector, text: i.text, focus: true, clear: i.clear === true }))
       if (!r.ok) return fail(r.error)
       const touchId = await pointPreviewHand(Number(r.x) || 0, Number(r.y) || 0, ROBOT_ACTION_POSE['left_click'] ?? 'pointer', 'left_click', ctx.signal)
       if (touchId) {

@@ -24,5 +24,5 @@ nsis:
 publish:
   provider: github
   owner: ea0510600163-gif
-  repo: nt-studio-billing
+  repo: pilot-billing
   releaseType: release

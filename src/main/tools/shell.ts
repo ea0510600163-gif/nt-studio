@@ -33,13 +33,15 @@ export const shellTools: Tool[] = [
       try {
         if (i.background) {
           await waitFor(() => !p.running || detectUrls(p.buf).length > 0, 5000, ctx.signal)
-          const out = processes.readNew(p)
+          const peeked = processes.readNew(p, false)
+          const out = peeked.length > 4000 ? peeked.slice(0, 4000) + '\n[... المخرجات أطول من 4000 حرف — التفاصيل الكاملة عبر read_process_output ...]' : peeked
           const urls = detectUrls(p.buf)
-          return ok(
+          const head =
             `process_id: ${p.id}  (${p.running ? 'يعمل' : `انتهى برمز ${p.exitCode}`})\n` +
-              (urls.length ? `urls: ${urls.join(', ')}\n` : '') +
-              `--- أول مخرجات ---\n${clip(out, 4000) || '(لا مخرجات بعد؛ استخدم read_process_output)'}`
-          )
+            (urls.length ? `urls: ${urls.join(', ')}\n` : '') +
+            `--- أول مخرجات (معاينة غير مُستهلِكة — read_process_output يعيدها كاملة) ---\n${out || '(لا مخرجات بعد؛ استخدم read_process_output)'}`
+          if (!p.running && p.exitCode !== 0) return fail(head)
+          return ok(head)
         }
         const limit = Math.min(Math.max(Number(i.timeout_sec) || ctx.settings().commandTimeoutSec, 5), 1800) * 1000
         await waitFor(() => !p.running, limit, ctx.signal, 100)
@@ -66,11 +68,12 @@ export const shellTools: Tool[] = [
   },
   {
     name: 'read_process_output',
-    description: 'Read new stdout/stderr output and status from a background process started by run_command.',
+    description: 'Read new stdout/stderr output and status from a background process started by run_command. peek=true returns the pending output without consuming it, so it can be re-read.',
     schema: schema(
       {
         id: { type: 'string', description: 'process_id returned by run_command' },
-        wait_ms: { type: 'number', description: 'Milliseconds to wait for new output (default 1000, max 30000)' }
+        wait_ms: { type: 'number', description: 'Milliseconds to wait for new output (default 1000, max 30000)' },
+        peek: { type: 'boolean', description: 'Return pending output without advancing the read cursor (default false: consume)' }
       },
       ['id']
     ),
@@ -79,9 +82,11 @@ export const shellTools: Tool[] = [
       if (!p || p.owner !== ctx.sessionId) return fail(`لا توجد عملية بالمعرّف ${i.id}. استخدم list_processes.`)
       const start = p.total
       await waitFor(() => p.total > start || !p.running, Math.min(Number(i.wait_ms) || 1000, 30000), ctx.signal)
-      const out = clip(processes.readNew(p), 30000)
+      const out = clip(processes.readNew(p, !i.peek), 30000)
       const urls = detectUrls(p.buf)
-      return ok(`${p.running ? 'يعمل' : `انتهى برمز ${p.exitCode}`}${urls.length ? ' | ' + urls.join(', ') : ''}\n--- جديد ---\n${out || '(لا جديد)'}`)
+      const body = `${p.running ? 'يعمل' : `انتهى برمز ${p.exitCode}`}${urls.length ? ' | ' + urls.join(', ') : ''}\n--- ${i.peek ? 'معاينة (غير مُستهلَكة)' : 'جديد'} ---\n${out || '(لا جديد)'}`
+      if (!p.running && p.exitCode !== 0) return fail(body)
+      return ok(body)
     }
   },
   {

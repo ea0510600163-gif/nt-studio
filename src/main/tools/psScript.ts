@@ -91,7 +91,8 @@ export function buildShellPlan(command: string, opts: { platform?: NodeJS.Platfo
     return { file: 'cmd.exe', args: ['/d', '/s', '/c', `chcp 65001>nul & ${cmd}`], usedScriptFile: false }
   }
 
-  const body = `${scriptPrelude()}\n${cmd}\n`
+  const exitGuard = 'if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }'
+  const body = `${scriptPrelude()}\n${cmd}\n${exitGuard}\n`
   if (needsScriptFile(cmd)) {
     try {
       const dir = pickAsciiTempDir(opts.tmpDir)

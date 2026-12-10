@@ -7,7 +7,7 @@ import { openExternalUrl } from './util/openExternal'
 import { log } from './logger'
 import type { AccountActivation, AccountState, AccountWallet } from '@shared/ipc'
 
-const SIGN_IN_URL = 'https://ea0510600163-gif.github.io/nt-studio-billing/sign-in.html'
+const SIGN_IN_URL = 'https://ea0510600163-gif.github.io/pilot-billing/sign-in.html'
 const SESSION_KEY = 'account:session'
 const FLOW_KEY = 'account:flow'
 const DEVICE_KEY = 'account:device-key'
@@ -186,7 +186,7 @@ export async function openAccountCheckout(plan: string | null): Promise<void> {
     log.warn('تذكرة جسر الحساب بصيغة غير متوقعة', typeof ticket)
     throw new Error('account_bridge_invalid')
   }
-  const url = new URL('https://ea0510600163-gif.github.io/nt-studio-billing/plans.html')
+  const url = new URL('https://ea0510600163-gif.github.io/pilot-billing/plans.html')
   const hash = new URLSearchParams({ bridge: ticket })
   if (plan === 'starter' || plan === 'plus' || plan === 'pro') hash.set('plan', plan)
   url.hash = hash.toString()
@@ -350,7 +350,9 @@ export async function startAccountSignIn(): Promise<void> {
 export async function handleAccountLink(raw: string): Promise<void> {
   let url: URL
   try { url = new URL(raw) } catch { return }
-  if (url.protocol !== 'nt-studio:' || url.hostname !== 'account' || url.pathname !== '/sign-in' || url.username || url.password || url.port || url.hash) return
+  if (url.protocol !== 'nt-studio:' || url.hostname !== 'account' || url.username || url.password || url.port || url.hash) return
+  if (url.pathname === '/open') return
+  if (url.pathname !== '/sign-in') return
   const ticket = url.searchParams.get('ticket') ?? ''
   const state = url.searchParams.get('state') ?? ''
   await completeSignIn(ticket, state).catch(() => false)

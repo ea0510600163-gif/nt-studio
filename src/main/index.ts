@@ -88,7 +88,7 @@ function createWindow() {
     minWidth: 1040,
     minHeight: 640,
     backgroundColor: '#1d1d1d',
-    title: 'NT Studio',
+    title: 'Pilot',
     icon: join(app.getAppPath(), 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     show: false,
     frame: false,

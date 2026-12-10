@@ -38,7 +38,7 @@ export const ok = (content: string, images?: ImageData[], diff?: FileDiff): Tool
 export const fail = (content: string): ToolResult => ({ content, isError: true })
 export const gitResult = (r: GitOutcome): ToolResult => (r.code === 0 ? ok(r.text) : fail(r.text))
 
-type Prop = { type: string; description?: string; enum?: string[]; items?: unknown; properties?: unknown }
+type Prop = { type: string; description?: string; enum?: string[]; items?: unknown; properties?: unknown; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; minLength?: number; maxLength?: number }
 
 export function schema(props: Record<string, Prop>, required: string[] = []) {
   return { type: 'object', properties: props, required, additionalProperties: false }
@@ -52,6 +52,12 @@ type SchemaProp = {
   properties?: Record<string, SchemaProp>
   required?: string[]
   additionalProperties?: boolean
+  minimum?: number
+  maximum?: number
+  minItems?: number
+  maxItems?: number
+  minLength?: number
+  maxLength?: number
 }
 
 type Issue = { path: string; line: string }
@@ -97,6 +103,19 @@ function valueIssues(path: string, v: unknown, p: SchemaProp): Issue[] {
     return at(`يجب أن يكون ${types.join('|')} لا ${kindOf(v)}، مثال: ${JSON.stringify(exampleValue(p))}`)
   if (p.enum && !p.enum.includes(v))
     return at(`القيمة ${JSON.stringify(v)} غير مسموحة، المسموح: ${p.enum.map((e) => JSON.stringify(e)).join(' | ')}`)
+  if (typeof v === 'number' || NUMERIC_STRING(v)) {
+    const n = Number(v)
+    if (p.minimum !== undefined && n < p.minimum) return at(`القيمة ${n} أصغر من الحد الأدنى ${p.minimum}`)
+    if (p.maximum !== undefined && n > p.maximum) return at(`القيمة ${n} أكبر من الحد الأقصى ${p.maximum}`)
+  }
+  if (Array.isArray(v)) {
+    if (p.minItems !== undefined && v.length < p.minItems) return at(`القائمة أقصر من الحد الأدنى ${p.minItems} عنصراً`)
+    if (p.maxItems !== undefined && v.length > p.maxItems) return at(`القائمة أطول من الحد الأقصى ${p.maxItems} عنصراً`)
+  }
+  if (typeof v === 'string') {
+    if (p.minLength !== undefined && v.length < p.minLength) return at(`النص أقصر من الحد الأدنى ${p.minLength} حرفاً`)
+    if (p.maxLength !== undefined && v.length > p.maxLength) return at(`النص أطول من الحد الأقصى ${p.maxLength} حرفاً`)
+  }
   const items = p.items
   if (Array.isArray(v) && items) return v.flatMap((el, k) => valueIssues(`${path}[${k}]`, el, items))
   if (isObject(v)) return objectIssues(path, v, p)
@@ -109,10 +128,16 @@ function objectIssues(prefix: string, src: Record<string, unknown>, s: SchemaPro
   const at = (k: string) => (prefix ? `${prefix}.${k}` : k)
   const issues: Issue[] = []
   for (const k of s.required ?? []) {
-    if (src[k] !== undefined && src[k] !== null) continue
     const p: SchemaProp | undefined = props[k]
     const desc = p?.description ? ` — ${p.description.split('\n')[0]}` : ''
-    issues.push({ path: at(k), line: `- ${at(k)}: ${propType(p)}${desc}` })
+    const v = src[k]
+    if (v === undefined || v === null) {
+      issues.push({ path: at(k), line: `- ${at(k)}: ${propType(p)}${desc}` })
+      continue
+    }
+    const types = p?.type === undefined ? [] : Array.isArray(p.type) ? p.type : [p.type]
+    if (typeof v === 'string' && v.trim() === '' && (types.length === 0 || types.includes('string')))
+      issues.push({ path: at(k), line: `- ${at(k)}: قيمة فارغة لـ ${propType(p)}${desc}` })
   }
   for (const k of known) {
     const v = src[k]
@@ -140,4 +165,25 @@ export function toolValidationError(tool: Pick<Tool, 'name' | 'schema'>, input: 
     `الشكل الصحيح: {"name":"${tool.name}","arguments":${JSON.stringify(example)}}`,
     'النداء نفسه بلا تصحيح هذه المشكلات لن يُنفَّذ.'
   ].join('\n')
+}
+
+function coerceValue(v: unknown, p: SchemaProp | undefined): unknown {
+  if (!p || v === null || v === undefined) return v
+  const types = p.type === undefined ? [] : Array.isArray(p.type) ? p.type : [p.type]
+  if (NUMERIC_STRING(v) && (types.includes('number') || types.includes('integer'))) return Number(v)
+  if (Array.isArray(v) && p.items) return v.map((el) => coerceValue(el, p.items))
+  if (isObject(v) && p.properties) {
+    const out: Record<string, unknown> = {}
+    for (const [k, val] of Object.entries(v)) out[k] = k in p.properties ? coerceValue(val, p.properties[k]) : val
+    return out
+  }
+  return v
+}
+
+export function coerceToolArgs(tool: Pick<Tool, 'schema'>, input: unknown): unknown {
+  if (!isObject(input)) return input
+  const props = ((tool.schema as SchemaProp).properties ?? {}) as Record<string, SchemaProp>
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(input)) out[k] = k in props ? coerceValue(v, props[k]) : v
+  return out
 }

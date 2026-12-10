@@ -217,7 +217,7 @@ export class McpClient {
     await transport.start()
     await transport.request(
       'initialize',
-      { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'NT Studio', version: '1.0.0' } },
+      { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'Pilot', version: '1.0.0' } },
       signal
     )
     await transport.notify('notifications/initialized', {})

@@ -14,7 +14,7 @@ const gitFailure = (prefix: string, r: ExecResult): GitOutcome => ({
   text: `${prefix}: ${redact((r.stderr || r.stdout).trim()).slice(0, 300)}`
 })
 
-const GIT_ID = ['-c', 'user.name=NT Studio', '-c', 'user.email=agent@nt.local']
+const GIT_ID = ['-c', 'user.name=Pilot', '-c', 'user.email=agent@nt.local']
 
 const AGENT_CACHE_TTL_MS = 3000
 
@@ -161,7 +161,7 @@ async function backupWorkingTree(dir: string, sh: boolean): Promise<{ branch: st
   const tree = await exec('git', ['write-tree'], { cwd: dir, shell: sh })
   if (tree.code !== 0) return { error: gitFailure('تعذّر تجهيز نسخة الأمان قبل التراجع', tree) }
   const branch = `nt-backup-${Date.now().toString(36)}`
-  const commit = await exec('git', [...GIT_ID, 'commit-tree', tree.stdout.trim(), '-p', 'HEAD', '-m', `NT Studio backup before undo: ${branch}`], { cwd: dir, shell: sh })
+  const commit = await exec('git', [...GIT_ID, 'commit-tree', tree.stdout.trim(), '-p', 'HEAD', '-m', `Pilot backup before undo: ${branch}`], { cwd: dir, shell: sh })
   if (commit.code !== 0) return { error: gitFailure('تعذّر إنشاء نسخة الأمان قبل التراجع', commit) }
   const br = await exec('git', ['branch', branch, commit.stdout.trim()], { cwd: dir, shell: sh })
   if (br.code !== 0) return { error: gitFailure('تعذّر تثبيت نسخة الأمان قبل التراجع', br) }
@@ -303,6 +303,109 @@ export async function repoMapAsync(dir: string, budget = 5000): Promise<string> 
   repoCache = { dir, budget, map, at: now, rootMtimeMs }
   repoDirty = false
   return map
+}
+
+interface GitSnapEntry { at: number; headMtime: number; indexMtime: number; text: string }
+const gitSnapCache = new Map<string, GitSnapEntry>()
+const mtimeOf = (f: string): number => {
+  try {
+    return statSync(f).mtimeMs
+  } catch {
+    return 0
+  }
+}
+
+export async function gitPromptSnapshot(dir: string): Promise<string> {
+  if (!dir || !existsSync(join(dir, '.git'))) return ''
+  const headMtime = mtimeOf(join(dir, '.git', 'HEAD'))
+  const indexMtime = mtimeOf(join(dir, '.git', 'index'))
+  const hit = gitSnapCache.get(dir)
+  const now = Date.now()
+  if (hit && now - hit.at < 20000 && hit.headMtime === headMtime && hit.indexMtime === indexMtime) return hit.text
+  let text = ''
+  try {
+    const branchRes = await exec('git', ['branch', '--show-current'], { cwd: dir, timeout: 4000 })
+    if (branchRes.code === 0) {
+      const branch = branchRes.stdout.trim() || 'HEAD (detached)'
+      const mainRes = await exec('git', ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { cwd: dir, timeout: 4000 })
+      let main = mainRes.stdout.trim().replace(/^origin\//, '')
+      if (!main) {
+        const m = await exec('git', ['rev-parse', '--verify', '-q', 'refs/heads/main'], { cwd: dir, timeout: 4000 })
+        main = m.code === 0 ? 'main' : 'master'
+      }
+      const st = await exec('git', ['status', '--porcelain'], { cwd: dir, timeout: 6000 })
+      const lines = st.stdout.split(/\r?\n/).filter(Boolean)
+      const shown = lines.slice(0, 40)
+      const log = await exec('git', ['log', '--oneline', '-5'], { cwd: dir, timeout: 4000 })
+      const commits = log.stdout.trim()
+      const parts = [
+        `Branch: ${branch}${main && main !== branch ? ` (main branch: ${main})` : ''}`,
+        lines.length ? `Status: ${lines.length} uncommitted change(s)\n${shown.join('\n')}${lines.length > shown.length ? `\n... و${lines.length - shown.length} ملفات أخرى معدّلة` : ''}` : 'Status: clean (no uncommitted changes)',
+        commits ? `Recent commits:\n${commits}` : '(no commits yet)'
+      ]
+      text = parts.join('\n')
+    }
+  } catch {
+    text = ''
+  }
+  gitSnapCache.set(dir, { at: now, headMtime, indexMtime, text })
+  return text
+}
+
+const stackCache = new Map<string, { key: string; text: string }>()
+
+export function detectStackText(dir: string): string {
+  if (!dir) return ''
+  const files = ['package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', 'pyproject.toml', 'requirements.txt', 'go.mod', 'Cargo.toml', 'Dockerfile']
+  const key = files.map((f) => `${f}:${mtimeOf(join(dir, f))}`).join('|')
+  const hit = stackCache.get(dir)
+  if (hit && hit.key === key) return hit.text
+  const lines: string[] = []
+  try {
+    const pkgPath = join(dir, 'package.json')
+    if (existsSync(pkgPath)) {
+      const pm = existsSync(join(dir, 'pnpm-lock.yaml')) ? 'pnpm' : existsSync(join(dir, 'yarn.lock')) ? 'yarn' : existsSync(join(dir, 'bun.lockb')) ? 'bun' : existsSync(join(dir, 'package-lock.json')) ? 'npm' : 'npm (no lockfile found)'
+      lines.push(`Node/JS project (package.json) — package manager: ${pm}`)
+      try {
+        const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { scripts?: Record<string, string>; dependencies?: Record<string, string>; devDependencies?: Record<string, string> }
+        const known = ['dev', 'start', 'build', 'test', 'lint', 'typecheck', 'type-check', 'serve']
+        const scriptLines = known.filter((k) => pkg.scripts?.[k]).map((k) => `${k}: ${String(pkg.scripts![k]).slice(0, 70)}`)
+        if (scriptLines.length) lines.push(`Scripts:\n${scriptLines.join('\n')}`)
+        const deps = [...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})]
+        if (deps.length) lines.push(`Dependencies (${deps.length}): ${deps.slice(0, 14).join(', ')}${deps.length > 14 ? ` +${deps.length - 14} more` : ''}`)
+      } catch {}
+    }
+    const pyproj = join(dir, 'pyproject.toml')
+    if (existsSync(pyproj)) {
+      let name = ''
+      try {
+        name = /^\s*name\s*=\s*"([^"]+)"/m.exec(readFileSync(pyproj, 'utf8'))?.[1] ?? ''
+      } catch {}
+      lines.push(`Python project (pyproject.toml${name ? `, ${name}` : ''})`)
+    } else if (existsSync(join(dir, 'requirements.txt'))) {
+      lines.push('Python project (requirements.txt)')
+    }
+    const gomod = join(dir, 'go.mod')
+    if (existsSync(gomod)) {
+      let mod = ''
+      try {
+        mod = /^module\s+(\S+)/m.exec(readFileSync(gomod, 'utf8'))?.[1] ?? ''
+      } catch {}
+      lines.push(`Go project (go.mod${mod ? `, ${mod}` : ''})`)
+    }
+    const cargo = join(dir, 'Cargo.toml')
+    if (existsSync(cargo)) {
+      let name = ''
+      try {
+        name = /\[package\][\s\S]*?^\s*name\s*=\s*"([^"]+)"/m.exec(readFileSync(cargo, 'utf8'))?.[1] ?? ''
+      } catch {}
+      lines.push(`Rust project (Cargo.toml${name ? `, ${name}` : ''})`)
+    }
+    if (existsSync(join(dir, 'Dockerfile'))) lines.push('Dockerfile present')
+  } catch {}
+  const text = lines.join('\n').slice(0, 1400)
+  stackCache.set(dir, { key, text })
+  return text
 }
 
 async function buildRepoMapAsync(dir: string, budget: number): Promise<string> {

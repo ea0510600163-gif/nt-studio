@@ -149,7 +149,7 @@ export const webTools: Tool[] = [
       try {
         const u = new URL(target)
         if (isAppPort(Number(u.port || 0)))
-          return fail(`المنفذ ${u.port} هو منفذ NT Studio نفسه. للمشاريع المحلية استخدم preview_open، وللويب العام رابطاً خارجياً.`)
+          return fail(`المنفذ ${u.port} هو منفذ Pilot نفسه. للمشاريع المحلية استخدم preview_open، وللويب العام رابطاً خارجياً.`)
       } catch {
         return fail(`تعذّر فهم الوجهة "${i.target}". أعطِ رابط http(s) كاملاً أو عبارة بحث واضحة.`)
       }
